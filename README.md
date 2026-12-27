@@ -118,6 +118,12 @@ Los permisos son por entorno, y `base` es uno más: quien lo edita afecta a todo
 - **Varias instancias:** funcionan sin nada más. Un cambio hecho en otra instancia tarda como mucho 15 segundos en llegar por SSE. El límite de inicios de sesión es por instancia.
 - **.NET 9 está fuera de soporte.** Conviene migrar a .NET 10 antes de publicar.
 
+## Desplegar con ZeroDeployer
+
+Arranca aquí solo la base de datos (`docker compose up -d mysql`) y deja que [ZeroDeployer-OFM](https://github.com/OFM24/ZeroDeployer-OFM) despliegue la API: su `aplicaciones.example.json` ya la incluye. La contraseña de MySQL es la de `.env`; la clave maestra y el administrador van en `aplicaciones.json`.
+
+SSO-OFM lee sus ajustes de aquí. Su README indica qué valores publicar.
+
 ## Límites conocidos
 
 - Un entorno no puede eliminar una clave heredada, solo darle otro valor.
