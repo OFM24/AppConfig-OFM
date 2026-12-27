@@ -1,0 +1,38 @@
+# AppConfig y su base de datos. Copia .env.example a .env y rellénalo antes de arrancar.
+name: appconfig
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?define MYSQL_ROOT_PASSWORD en .env}
+      MYSQL_DATABASE: appconfig
+      MYSQL_USER: appconfig
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?define MYSQL_PASSWORD en .env}
+    ports:
+      - "127.0.0.1:${MYSQL_PORT:-3309}:3306"
+    volumes:
+      - appconfig-mysql:/var/lib/mysql
+    healthcheck:
+      # Por TCP: durante la inicialización MySQL solo atiende por el socket local.
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u appconfig -p\"$$MYSQL_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  api:
+    build: .
+    image: appconfig
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__AppConfig: Server=mysql;Database=appconfig;User ID=appconfig;Password=${MYSQL_PASSWORD}
+      AppConfig__ClaveMaestra: ${APPCONFIG_CLAVE_MAESTRA:?define APPCONFIG_CLAVE_MAESTRA en .env}
+      APPCONFIG_ADMIN_USER: ${APPCONFIG_ADMIN_USER:-admin}
+      APPCONFIG_ADMIN_PASSWORD: ${APPCONFIG_ADMIN_PASSWORD:?define APPCONFIG_ADMIN_PASSWORD en .env}
+    ports:
+      # Solo en local: para publicarlo, pon delante un proxy con HTTPS.
+      - "127.0.0.1:${APPCONFIG_PORT:-8080}:8080"
+volumes:
+  appconfig-mysql:
