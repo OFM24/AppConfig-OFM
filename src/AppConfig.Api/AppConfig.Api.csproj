@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <ProjectReference Include="..\AppConfig.Application\AppConfig.Application.csproj" />
+    <ProjectReference Include="..\AppConfig.MySql\AppConfig.MySql.csproj" />
+  </ItemGroup>
+</Project>

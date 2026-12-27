@@ -1,0 +1,89 @@
+using AppConfig.Application.Puertos;
+using AppConfig.Domain;
+using AppConfig.Domain.Puertos;
+
+namespace AppConfig.Application;
+
+public sealed record PermisoVisible(string Proyecto, string Entorno, Nivel Nivel);
+public sealed record UsuarioVisible(Guid Id, string Nombre, bool EsAdmin, bool Activo, IReadOnlyList<PermisoVisible> Permisos);
+
+public class GestionUsuarios(Acceso acceso, IUsuarioRepository usuarios, IProyectoRepository proyectos, ISesionRepository sesiones, IAuditoriaRepository auditoria,
+    IHasherPassword hasher, IUnidadTrabajo trabajo, TimeProvider reloj)
+{
+    public async Task<IReadOnlyList<UsuarioVisible>> ListarAsync(Guid actor, CancellationToken ct = default)
+    {
+        await acceso.AdministradorAsync(actor, ct);
+        var entornos = (await proyectos.ListarAsync(ct)).SelectMany(p => p.Entornos.Select(e => (p.Clave, Entorno: e))).ToDictionary(x => x.Entorno.Id);
+        return (await usuarios.ListarAsync(ct)).Select(u => new UsuarioVisible(u.Id, u.Nombre, u.EsAdmin, u.Activo,
+            u.Permisos.Where(p => entornos.ContainsKey(p.EntornoId)).Select(p => (entornos[p.EntornoId].Clave, entornos[p.EntornoId].Entorno, p.Nivel))
+                .OrderBy(p => p.Clave).ThenBy(p => p.Entorno.Orden).Select(p => new PermisoVisible(p.Clave, p.Entorno.Nombre, p.Nivel)).ToList())).ToList();
+    }
+
+    public async Task<Guid> CrearAsync(Guid actor, string nombre, string password, bool esAdmin, CancellationToken ct = default) =>
+        await CrearAsync((await acceso.AdministradorAsync(actor, ct)).Nombre, nombre, password, esAdmin, ct);
+
+    /// <summary>Para el arranque: crea el administrador inicial si no hay ninguno. Devuelve false si ya lo había.</summary>
+    public async Task<bool> PrimerAdministradorAsync(string nombre, string password, CancellationToken ct = default)
+    {
+        if (await usuarios.HayAdministradorAsync(ct)) return false;
+        await CrearAsync("sistema", nombre, password, true, ct);
+        return true;
+    }
+
+    public Task<bool> HayAdministradorAsync(CancellationToken ct = default) => usuarios.HayAdministradorAsync(ct);
+
+    public async Task ModificarAsync(Guid actor, Guid id, bool esAdmin, bool activo, string? passwordNueva, CancellationToken ct = default)
+    {
+        var admin = await acceso.AdministradorAsync(actor, ct);
+        // Así siempre queda al menos un administrador.
+        if (actor == id && !(esAdmin && activo)) throw new DominioException("No puedes desactivarte ni quitarte el rol de administrador.");
+        var usuario = await ObtenerAsync(id, ct);
+        usuario.CambiarEstado(esAdmin, activo);
+        if (!string.IsNullOrEmpty(passwordNueva)) CambiarPassword(usuario, passwordNueva);
+        auditoria.Agregar(new(admin.Nombre, "usuario.modificado", null,
+            $"{usuario.Nombre}: admin={(esAdmin ? "sí" : "no")}, activo={(activo ? "sí" : "no")}{(string.IsNullOrEmpty(passwordNueva) ? "" : ", contraseña nueva")}", reloj.Ahora()));
+        await trabajo.GuardarAsync(ct);
+        if (!activo || !string.IsNullOrEmpty(passwordNueva)) await sesiones.CerrarTodasAsync(id, ct);
+    }
+
+    /// <param name="nivel">Null retira el permiso.</param>
+    public async Task ConcederAsync(Guid actor, Guid id, string proyecto, string entorno, Nivel? nivel, CancellationToken ct = default)
+    {
+        var admin = await acceso.AdministradorAsync(actor, ct);
+        var contexto = await acceso.EntornoAsync(actor, proyecto, entorno, Nivel.Lector, ct);
+        var usuario = await ObtenerAsync(id, ct);
+        usuario.Conceder(contexto.Entorno.Id, nivel);
+        auditoria.Agregar(new(admin.Nombre, "permiso.cambiado", contexto.Ambito, $"{usuario.Nombre}: {nivel?.ToString() ?? "sin acceso"}", reloj.Ahora()));
+        await trabajo.GuardarAsync(ct);
+    }
+
+    /// <summary>Cambia la contraseña propia y cierra todas las sesiones, incluida la actual.</summary>
+    public async Task CambiarMiPasswordAsync(Guid actor, string actual, string nueva, CancellationToken ct = default)
+    {
+        var usuario = await acceso.UsuarioAsync(actor, ct);
+        if (actual.Length > Usuario.PasswordMaximo || !hasher.Verificar(usuario.PasswordHash, actual)) throw new DominioException("La contraseña actual no es correcta.");
+        CambiarPassword(usuario, nueva);
+        auditoria.Agregar(new(usuario.Nombre, "password.cambiada", null, null, reloj.Ahora()));
+        await trabajo.GuardarAsync(ct);
+        await sesiones.CerrarTodasAsync(actor, ct);
+    }
+
+    private async Task<Guid> CrearAsync(string autor, string nombre, string password, bool esAdmin, CancellationToken ct)
+    {
+        Usuario.ValidarPassword(password);
+        var usuario = new Usuario(nombre, hasher.Hash(password), esAdmin, reloj.Ahora());
+        if (await usuarios.BuscarPorNombreAsync(usuario.Nombre, ct) is not null) throw new ConflictoException($"El usuario '{usuario.Nombre}' ya existe.");
+        usuarios.Agregar(usuario);
+        auditoria.Agregar(new(autor, "usuario.creado", null, usuario.Nombre + (esAdmin ? " (administrador)" : ""), reloj.Ahora()));
+        await trabajo.GuardarAsync(ct);
+        return usuario.Id;
+    }
+
+    private void CambiarPassword(Usuario usuario, string nueva)
+    {
+        Usuario.ValidarPassword(nueva);
+        usuario.CambiarPassword(hasher.Hash(nueva));
+    }
+
+    private async Task<Usuario> ObtenerAsync(Guid id, CancellationToken ct) => await usuarios.ObtenerAsync(id, ct) ?? throw new NoEncontradoException("El usuario no existe.");
+}

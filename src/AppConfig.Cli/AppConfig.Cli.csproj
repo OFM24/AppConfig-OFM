@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>appconfig</AssemblyName>
+    <RootNamespace>AppConfig.Cli</RootNamespace>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>appconfig</ToolCommandName>
+    <PackageId>AppConfig.Cli</PackageId>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AppConfig.Sdk\AppConfig.Sdk.csproj" />
+  </ItemGroup>
+</Project>
