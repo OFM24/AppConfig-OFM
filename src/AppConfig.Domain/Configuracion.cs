@@ -32,12 +32,29 @@ public class Configuracion
         return Publicar(nuevas.Values, versionEsperada, autor, comentario, ahoraUtc);
     }
 
-    /// <summary>Vuelve al contenido de una versión anterior creando otra nueva: el historial nunca se reescribe.</summary>
-    public VersionConfiguracion? Revertir(VersionConfiguracion destino, int versionEsperada, string autor, string? comentario, DateTime ahoraUtc)
+    /// <summary>Para ensayar un cambio sin aplicarlo.</summary>
+    public Configuracion Copiar() => new(EntornoId) { Version = Version, Entradas = Entradas };
+
+    /// <summary>Cambios que llevan de lo vigente a esa versión. Volver atrás es publicarlos: el historial nunca se reescribe.</summary>
+    public IReadOnlyList<Cambio> CambiosHasta(VersionConfiguracion destino)
     {
         if (destino.EntornoId != EntornoId) throw new DominioException("La versión pertenece a otro entorno.");
-        return Publicar(destino.Entradas, versionEsperada, autor, comentario ?? $"Vuelve a la versión {destino.Numero}", ahoraUtc);
+        return destino.Entradas.Except(Entradas).Select(Cambio.Definir)
+            .Concat(Entradas.Where(e => !destino.Entradas.Any(d => Entrada.Comparador.Equals(d.Clave, e.Clave))).Select(e => Cambio.Quitar(e.Clave))).ToList();
     }
+
+    /// <summary>Publica una propuesta aprobada sobre la versión vigente, aunque se hayan cambiado otras claves desde que se hizo.</summary>
+    /// <param name="vista">Versión que veía el autor. Null si aún no había ninguna.</param>
+    public VersionConfiguracion? Aplicar(Propuesta propuesta, VersionConfiguracion? vista, DateTime ahoraUtc)
+    {
+        Entrada? Buscar(IReadOnlyList<Entrada>? entradas, string clave) => entradas?.SingleOrDefault(e => Entrada.Comparador.Equals(e.Clave, clave));
+        if (propuesta.Cambios.FirstOrDefault(c => Buscar(vista?.Entradas, c.Clave) != Buscar(Entradas, c.Clave)) is { } pisada)
+            throw new ConflictoException($"'{pisada.Clave}' ha cambiado desde que se hizo la propuesta. Recházala y haz otra con el valor actual.");
+        return Aplicar(propuesta.Cambios, Version, propuesta.Autor, propuesta.Comentario, ahoraUtc);
+    }
+
+    /// <summary>Tras cambiar la clave maestra. No es un cambio de configuración: no crea ninguna versión.</summary>
+    public void Recifrar(Func<Entrada, Entrada> recifrar) => Entradas = Entradas.Select(recifrar).ToList();
 
     private VersionConfiguracion? Publicar(IEnumerable<Entrada> entradas, int versionEsperada, string autor, string? comentario, DateTime ahoraUtc)
     {
@@ -52,7 +69,7 @@ public class Configuracion
     }
 }
 
-/// <summary>Copia completa e inmutable de la configuración de un entorno, con su autoría.</summary>
+/// <summary>Copia completa de la configuración de un entorno, con su autoría. Su contenido no cambia; solo puede hacerlo el cifrado de los secretos.</summary>
 public class VersionConfiguracion
 {
     public const int ComentarioMaximo = 500;
@@ -73,6 +90,9 @@ public class VersionConfiguracion
     public string Autor { get; private set; } = null!;
     public string? Comentario { get; private set; }
     public DateTime Fecha { get; private set; }
+
+    /// <inheritdoc cref="Configuracion.Recifrar"/>
+    public void Recifrar(Func<Entrada, Entrada> recifrar) => Entradas = Entradas.Select(recifrar).ToList();
 
     /// <summary>Qué cambió respecto a la versión anterior (null si es la primera).</summary>
     public IReadOnlyList<Diferencia> Comparar(VersionConfiguracion? anterior)

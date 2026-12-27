@@ -11,6 +11,10 @@ public static class Esquemas
 {
     public const string Sesion = "Sesion";
     public const string ApiKey = "ApiKey";
+
+    /// <summary>Políticas: el mismo esquema de API key con otro alcance.</summary>
+    public const string ApiKeyEscritura = "ApiKeyEscritura", ApiKeyFlags = "ApiKeyFlags";
+    public const string ClaimAlcance = "alcance";
     public const string Cookie = "appconfig";
     public const string ClaimEntorno = "entorno";
 
@@ -44,7 +48,8 @@ public class ApiKeyHandler(IOptionsMonitor<AuthenticationSchemeOptions> opciones
         if (valor.Length == 0 && autorizacion.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) valor = autorizacion[7..].Trim();
         if (valor.Length == 0) return AuthenticateResult.NoResult();
         return await casos.AutenticarAsync(valor, Context.RequestAborted) is { } key
-            ? Esquemas.Aceptar(Scheme.Name, new Claim(ClaimTypes.NameIdentifier, key.Id.ToString()), new Claim(Esquemas.ClaimEntorno, key.EntornoId.ToString()))
+            ? Esquemas.Aceptar(Scheme.Name, new Claim(ClaimTypes.NameIdentifier, key.Id.ToString()), new Claim(Esquemas.ClaimEntorno, key.EntornoId.ToString()),
+                new Claim(Esquemas.ClaimAlcance, key.Alcance.ToString()), new Claim(ClaimTypes.Expiration, key.Expira?.ToString("O") ?? ""))
             : AuthenticateResult.Fail("API key no válida.");
     }
 }

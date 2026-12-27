@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS compilacion
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS compilacion
 WORKDIR /repo
 COPY Directory.Build.props nuget.config ./
 COPY src/AppConfig.Domain/*.csproj src/AppConfig.Domain/
@@ -9,7 +9,7 @@ RUN dotnet restore src/AppConfig.Api
 COPY src/ src/
 RUN dotnet publish src/AppConfig.Api -c Release --no-restore -o /app
 
-FROM mcr.microsoft.com/dotnet/aspnet:9.0
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=compilacion /app .
 USER $APP_UID

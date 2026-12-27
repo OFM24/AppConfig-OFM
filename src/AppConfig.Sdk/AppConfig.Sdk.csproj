@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <PackageId>AppConfig.Sdk</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Description>Cliente de AppConfig y proveedor de Microsoft.Extensions.Configuration con recarga en caliente.</Description>
   </PropertyGroup>
   <ItemGroup>

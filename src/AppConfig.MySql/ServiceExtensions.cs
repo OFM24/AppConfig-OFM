@@ -21,12 +21,14 @@ public static class ServiceExtensions
         if (string.IsNullOrWhiteSpace(cadena)) throw new InvalidOperationException($"Falta la cadena de conexión 'ConnectionStrings:{ConnectionName}'.");
 
         // Versión fija en lugar de AutoDetect: así el arranque no depende de que la BD responda.
-        var version = new MySqlServerVersion(cfg["AppConfig:MySqlVersion"] ?? "8.0.36");
+        var version = new MySqlServerVersion(cfg["AppConfig:MySqlVersion"] ?? "8.4.0");
         servicios.AddDbContext<AppConfigDbContext>(o => o.UseMySql(cadena, version, m => m.EnableRetryOnFailure()));
         servicios.AddScoped<IUnidadTrabajo>(s => s.GetRequiredService<AppConfigDbContext>());
         servicios.AddScoped<IProyectoRepository, ProyectoRepository>().AddScoped<IConfiguracionRepository, ConfiguracionRepository>()
             .AddScoped<IUsuarioRepository, UsuarioRepository>().AddScoped<IApiKeyRepository, ApiKeyRepository>()
-            .AddScoped<ISesionRepository, SesionRepository>().AddScoped<IAuditoriaRepository, AuditoriaRepository>();
+            .AddScoped<ISesionRepository, SesionRepository>().AddScoped<IAuditoriaRepository, AuditoriaRepository>()
+            .AddScoped<IReglasRepository, ReglasRepository>().AddScoped<IPropuestaRepository, PropuestaRepository>()
+            .AddScoped<IAccesoRepository, AccesoRepository>().AddScoped<ILecturaRepository, LecturaRepository>();
         servicios.AddSingleton(new DataBaseInitializer(cadena));
 
         // El driver no atiende a la cancelación mientras negocia la conexión: el límite va en la cadena.

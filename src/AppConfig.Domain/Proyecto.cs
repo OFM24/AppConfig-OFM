@@ -41,6 +41,18 @@ public class Proyecto
         return entorno;
     }
 
+    /// <summary>
+    /// Decide si los cambios de un entorno necesitan el visto bueno de otra persona. Proteger uno protege también la base:
+    /// si no, bastaría con cambiarla a ella.
+    /// </summary>
+    public void Proteger(Entorno entorno, bool proteger)
+    {
+        if (!proteger && entorno.EsBase && _entornos.Any(e => e.Protegido && !e.EsBase))
+            throw new DominioException("La base debe seguir protegida mientras lo esté otro entorno.");
+        entorno.Proteger(proteger);
+        if (proteger) Base.Proteger(true);
+    }
+
     public Entorno? BuscarEntorno(string nombre) => _entornos.SingleOrDefault(e => e.Nombre == nombre.ToLowerInvariant());
 }
 
@@ -55,5 +67,9 @@ public class Entorno
     public Guid ProyectoId { get; private set; }
     public string Nombre { get; private set; } = null!;
     public int Orden { get; private set; }
+
+    /// <summary>Sus cambios los aprueba otra persona.</summary>
+    public bool Protegido { get; private set; }
+    internal void Proteger(bool valor) => Protegido = valor;
     public bool EsBase => Nombre == NombreBase;
 }

@@ -1,6 +1,6 @@
 namespace AppConfig.Domain;
 
-/// <summary>Valor que recibe la aplicación y de qué entorno sale.</summary>
+/// <summary>Valor vigente en un entorno y de dónde sale. Si es de tipo <see cref="TipoEntrada.Excluida"/>, la aplicación no recibe la clave.</summary>
 /// <param name="Origen">Entorno que lo define; hace falta para descifrar los secretos.</param>
 /// <param name="ValorBase">Entrada de la base a la que sustituye, si la hay.</param>
 public sealed record EntradaEfectiva(Entrada Entrada, Guid Origen, bool Heredada, Entrada? ValorBase);
@@ -24,9 +24,10 @@ public static class Herencia
     /// </summary>
     public static void ComprobarTipos(Configuracion configuracionBase, IEnumerable<Configuracion> hijas)
     {
+        if (configuracionBase.Entradas.Any(e => e.Tipo == TipoEntrada.Excluida)) throw new DominioException("En la base no se puede excluir una clave: quítala.");
         var tipos = configuracionBase.Entradas.ToDictionary(e => e.Clave, e => e.Tipo, Entrada.Comparador);
         foreach (var entrada in hijas.SelectMany(h => h.Entradas))
-            if (tipos.TryGetValue(entrada.Clave, out var tipo) && tipo != entrada.Tipo)
+            if (entrada.Tipo != TipoEntrada.Excluida && tipos.TryGetValue(entrada.Clave, out var tipo) && tipo != entrada.Tipo)
                 throw new DominioException($"'{entrada.Clave}' es {tipo} en la base y {entrada.Tipo} en un entorno que la sobrescribe: deben coincidir.");
     }
 }

@@ -7,12 +7,16 @@ using AppConfig.Api.Endpoints;
 using AppConfig.Api.Seguridad;
 using AppConfig.Application;
 using AppConfig.Application.Puertos;
+using AppConfig.Domain;
+using AppConfig.Domain.Puertos;
 using AppConfig.MySql;
 using AppConfig.MySql.Migrations;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.Options;
 
+// Los patrones de los esquemas JSON los escribe una persona: ninguno puede ocupar la CPU más de un segundo.
+AppDomain.CurrentDomain.SetData("REGEX_DEFAULT_MATCH_TIMEOUT", TimeSpan.FromSeconds(1));
 var builder = WebApplication.CreateBuilder(args);
 // Secretos de Docker o Kubernetes montados como ficheros, por ejemplo /run/secrets/AppConfig__ClaveMaestra.
 builder.Configuration.AddKeyPerFile("/run/secrets", optional: true);
@@ -20,6 +24,7 @@ var servicios = builder.Services;
 
 servicios.AddOptions<AppConfigOptions>().BindConfiguration("AppConfig").ValidateDataAnnotations().ValidateOnStart();
 var opciones = builder.Configuration.GetSection("AppConfig").Get<AppConfigOptions>() ?? new();
+opciones.Proxies.RemoveAll(string.IsNullOrWhiteSpace); // docker-compose pasa vacío lo que no se define.
 builder.WebHost.ConfigureKestrel(k =>
 {
     k.AddServerHeader = false;
@@ -31,13 +36,24 @@ servicios.AddAppConfigApplication();
 servicios.AddSingleton<ICifrador, CifradorAesGcm>();
 servicios.AddSingleton<IHasherPassword, HasherPassword>();
 servicios.AddSingleton<INotificadorCambios, NotificadorCambios>();
+servicios.AddSingleton<IEsquemasJson, EsquemasJson>();
+servicios.AddHttpContextAccessor();
+servicios.AddSingleton<IOrigenPeticion, OrigenPeticion>();
+if (!args.Contains(OrdenRecifrar)) servicios.AddHostedService<RevisionDiaria>();
 
-servicios.AddAuthentication()
+var autenticacion = servicios.AddAuthentication()
     .AddScheme<AuthenticationSchemeOptions, SesionHandler>(Esquemas.Sesion, null)
     .AddScheme<AuthenticationSchemeOptions, ApiKeyHandler>(Esquemas.ApiKey, null);
 var autorizacion = servicios.AddAuthorizationBuilder();
-foreach (var esquema in new[] { Esquemas.Sesion, Esquemas.ApiKey })
-    autorizacion.AddPolicy(esquema, p => p.AddAuthenticationSchemes(esquema).RequireAuthenticatedUser());
+autorizacion.AddPolicy(Esquemas.Sesion, p => p.AddAuthenticationSchemes(Esquemas.Sesion).RequireAuthenticatedUser());
+foreach (var (politica, alcances) in new[] { (Esquemas.ApiKey, new[] { Alcance.Lectura }), (Esquemas.ApiKeyEscritura, [Alcance.Escritura]), (Esquemas.ApiKeyFlags, [Alcance.Lectura, Alcance.Flags]) })
+    autorizacion.AddPolicy(politica, p => p.AddAuthenticationSchemes(Esquemas.ApiKey).RequireClaim(Esquemas.ClaimAlcance, alcances.Select(a => a.ToString())));
+var conSso = opciones.Sso is { Autoridad.Length: > 0 };
+if (conSso)
+{
+    if (!opciones.Sso!.Completa) throw new InvalidOperationException("AppConfig:Sso necesita Autoridad (una URL), ClientId y ClientSecret.");
+    autenticacion.AddSso(opciones, builder.Environment.IsDevelopment());
+}
 
 servicios.AddRateLimiter(o =>
 {
@@ -50,12 +66,12 @@ if (opciones.Proxies.Count > 0)
     {
         o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
         o.ForwardLimit = null; // Recorre la cadena mientras cada salto sea un proxy conocido.
-        o.KnownNetworks.Clear();
+        o.KnownIPNetworks.Clear();
         o.KnownProxies.Clear();
         foreach (var texto in opciones.Proxies)
         {
             var red = System.Net.IPNetwork.Parse(texto.Contains('/') ? texto : $"{texto}/{(IPAddress.Parse(texto).GetAddressBytes().Length * 8)}");
-            o.KnownNetworks.Add(new(red.BaseAddress, red.PrefixLength));
+            o.KnownIPNetworks.Add(red);
         }
     });
 
@@ -71,6 +87,12 @@ servicios.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = false); // I
 
 var app = builder.Build();
 app.Services.GetRequiredService<ICifrador>(); // Una clave maestra mal puesta debe fallar al arrancar, no al leer el primer secreto.
+if (args.Contains(OrdenRecifrar))
+{
+    await using var ambito = app.Services.CreateAsyncScope();
+    Console.WriteLine($"Recifrados {await ambito.ServiceProvider.GetRequiredService<RecifrarSecretos>().EjecutarAsync()} elementos. La base de datos ya no usa las claves anteriores; las copias de seguridad antiguas, sí.");
+    return;
+}
 await InicializarAsync(app);
 
 if (opciones.Proxies.Count > 0) app.UseForwardedHeaders();
@@ -94,6 +116,8 @@ app.UseAuthorization();
 app.UseMiddleware<ErroresDominio>();
 app.MapGestion();
 app.MapConsumo();
+app.MapOfrep();
+app.MapSso(conSso);
 app.MapHealthChecks("/health");
 app.MapHealthChecks("/health/live", new() { Predicate = _ => false }); // El proceso responde, sin mirar la BD.
 app.Run();
@@ -117,4 +141,8 @@ static async Task InicializarAsync(WebApplication app)
     });
 }
 
-public partial class Program;
+public partial class Program
+{
+    /// <summary>dotnet AppConfig.Api.dll recifrar</summary>
+    private const string OrdenRecifrar = "recifrar";
+}

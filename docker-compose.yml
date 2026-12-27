@@ -2,7 +2,7 @@
 name: appconfig
 services:
   mysql:
-    image: mysql:8.0
+    image: mysql:8.4
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?define MYSQL_ROOT_PASSWORD en .env}
@@ -29,10 +29,39 @@ services:
     environment:
       ConnectionStrings__AppConfig: Server=mysql;Database=appconfig;User ID=appconfig;Password=${MYSQL_PASSWORD}
       AppConfig__ClaveMaestra: ${APPCONFIG_CLAVE_MAESTRA:?define APPCONFIG_CLAVE_MAESTRA en .env}
+      AppConfig__ClavesAnteriores__0: ${APPCONFIG_CLAVE_ANTERIOR:-}
+      AppConfig__Proxies__0: ${APPCONFIG_PROXY:-}
+      AppConfig__Sso__Autoridad: ${SSO_AUTORIDAD:-}
+      AppConfig__Sso__ClientId: ${SSO_CLIENT_ID:-}
+      AppConfig__Sso__ClientSecret: ${SSO_CLIENT_SECRET:-}
+      AppConfig__Sso__CrearCuentas: ${SSO_CREAR_CUENTAS:-true}
       APPCONFIG_ADMIN_USER: ${APPCONFIG_ADMIN_USER:-admin}
       APPCONFIG_ADMIN_PASSWORD: ${APPCONFIG_ADMIN_PASSWORD:?define APPCONFIG_ADMIN_PASSWORD en .env}
     ports:
       # Solo en local: para publicarlo, pon delante un proxy con HTTPS.
       - "127.0.0.1:${APPCONFIG_PORT:-8080}:8080"
+  # Copias cifradas y comprobadas. Si no se pueden hacer, este servicio aparece como "unhealthy".
+  copias:
+    image: mysql:8.4
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/copias.sh"]
+    command: ["automatico"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      COPIA_CLAVE: ${COPIA_CLAVE:-}
+      COPIA_HORAS: ${COPIA_HORAS:-24}
+      COPIA_DIAS: ${COPIA_DIAS:-14}
+    volumes:
+      - ./respaldo/copias.sh:/copias.sh:ro
+      - ${COPIA_CARPETA:-./copias}:/copias
+    healthcheck:
+      test: ["CMD", "/bin/bash", "/copias.sh", "salud"]
+      interval: 60s
+      timeout: 10s
+      start_period: 5m
+      start_interval: 5s
 volumes:
   appconfig-mysql:

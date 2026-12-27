@@ -7,7 +7,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace AppConfig.Api.Endpoints;
 
-/// <summary>API de las aplicaciones, con API key. Solo lectura.</summary>
+/// <summary>API de las aplicaciones, con API key.</summary>
 public static class ConsumoEndpoints
 {
     /// <summary>
@@ -16,11 +16,18 @@ public static class ConsumoEndpoints
     /// </summary>
     private static readonly TimeSpan Latido = TimeSpan.FromSeconds(15);
 
+    /// <summary>Fecha en que caduca la API key, para que la aplicación pueda avisar antes.</summary>
+    public const string CabeceraCaducidad = "X-AppConfig-Key-Expira";
+
+    private record Publicacion(List<CambioPedido> Cambios, int? VersionEsperada = null, string? Comentario = null);
+
     public static void MapConsumo(this IEndpointRouteBuilder app)
     {
-        var grupo = app.MapGroup("/api/v1/config").RequireAuthorization(Esquemas.ApiKey);
-        grupo.MapGet("/", ObtenerAsync);
-        grupo.MapGet("/stream", EscucharAsync);
+        var grupo = app.MapGroup("/api/v1/config");
+        grupo.MapGet("/", ObtenerAsync).RequireAuthorization(Esquemas.ApiKey);
+        grupo.MapGet("/stream", EscucharAsync).RequireAuthorization(Esquemas.ApiKeyFlags); // Solo avisa: no lleva valores.
+        grupo.MapPost("/", async (Publicacion p, HttpContext http, ConsumirConfiguracion casos) =>
+            await casos.PublicarAsync(http.User.Entorno(), http.User.Id(), p.VersionEsperada, p.Cambios, p.Comentario, http.RequestAborted)).RequireAuthorization(Esquemas.ApiKeyEscritura);
     }
 
     private static async Task<IResult> ObtenerAsync(HttpContext http, ConsumirConfiguracion casos)
@@ -28,13 +35,14 @@ public static class ConsumoEndpoints
         var entorno = http.User.Entorno();
         var (_, etiqueta) = await casos.EstadoAsync(entorno, http.RequestAborted);
         http.Response.Headers.CacheControl = "private, no-cache"; // Se puede guardar, pero hay que preguntar antes de usarla.
+        if (http.User.FindFirst(System.Security.Claims.ClaimTypes.Expiration)?.Value is { Length: > 0 } expira) http.Response.Headers[CabeceraCaducidad] = expira;
         http.Response.Headers.Vary = "X-Api-Key, Authorization";
         if (http.Request.GetTypedHeaders().IfNoneMatch.Any(e => e.Compare(new EntityTagHeaderValue($"\"{etiqueta}\""), useStrongComparison: false) || e.Equals(EntityTagHeaderValue.Any)))
         {
             http.Response.Headers.ETag = $"\"{etiqueta}\"";
             return Results.StatusCode(StatusCodes.Status304NotModified);
         }
-        var configuracion = await casos.ObtenerAsync(entorno, http.RequestAborted);
+        var configuracion = await casos.ObtenerAsync(entorno, http.User.Id(), http.RequestAborted);
         http.Response.Headers.ETag = $"\"{configuracion.Etiqueta}\"";
         return Results.Json(new
         {
@@ -81,5 +89,6 @@ public static class ConsumoEndpoints
     }
 
     private static JsonObject Objeto(IEnumerable<ValorResuelto> valores) => new(valores.Select(v => KeyValuePair.Create(v.Clave,
-        v.Tipo is TipoEntrada.Texto or TipoEntrada.Secreto ? JsonValue.Create(v.Valor) : JsonNode.Parse(v.Valor))));
+        v.Tipo is TipoEntrada.Texto or TipoEntrada.Secreto ? JsonValue.Create(v.Valor)
+            : v.Tipo == TipoEntrada.Flag ? JsonValue.Create(ConsumirConfiguracion.ParaTodos(v)) : JsonNode.Parse(v.Valor))));
 }

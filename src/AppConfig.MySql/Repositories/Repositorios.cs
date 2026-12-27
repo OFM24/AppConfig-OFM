@@ -20,6 +20,11 @@ public class ConfiguracionRepository(AppConfigDbContext db) : IConfiguracionRepo
     public void Agregar(Configuracion configuracion) => db.Configuraciones.Add(configuracion);
     public void AgregarVersion(VersionConfiguracion version) => db.Versiones.Add(version);
 
+    public async Task<IReadOnlyList<(Guid EntornoId, int Numero)>> TodasLasVersionesAsync(CancellationToken ct = default) =>
+        (await db.Versiones.Select(v => new { v.EntornoId, v.Numero }).ToListAsync(ct)).Select(v => (v.EntornoId, v.Numero)).ToList();
+    public Task<VersionConfiguracion?> ObtenerVersionParaCambiarAsync(Guid entornoId, int numero, CancellationToken ct = default) =>
+        db.Versiones.SingleOrDefaultAsync(v => v.EntornoId == entornoId && v.Numero == numero, ct);
+
     public async Task<IReadOnlyList<Configuracion>> ObtenerAsync(IReadOnlyCollection<Guid> entornos, CancellationToken ct = default) =>
         await db.Configuraciones.Where(c => entornos.Contains(c.EntornoId)).ToListAsync(ct);
 
@@ -39,6 +44,7 @@ public class UsuarioRepository(AppConfigDbContext db) : IUsuarioRepository
     public void Agregar(Usuario usuario) => db.Usuarios.Add(usuario);
     public Task<Usuario?> ObtenerAsync(Guid id, CancellationToken ct = default) => db.Usuarios.SingleOrDefaultAsync(u => u.Id == id, ct);
     public Task<Usuario?> BuscarPorNombreAsync(string nombre, CancellationToken ct = default) => db.Usuarios.SingleOrDefaultAsync(u => u.Nombre == nombre, ct);
+    public Task<Usuario?> BuscarPorSsoAsync(string ssoId, CancellationToken ct = default) => db.Usuarios.SingleOrDefaultAsync(u => u.SsoId == ssoId, ct);
     public async Task<IReadOnlyList<Usuario>> ListarAsync(CancellationToken ct = default) => await db.Usuarios.AsNoTracking().OrderBy(u => u.Nombre).ToListAsync(ct);
     public Task<bool> HayAdministradorAsync(CancellationToken ct = default) => db.Usuarios.AnyAsync(u => u.EsAdmin && u.Activo, ct);
 }
@@ -50,6 +56,8 @@ public class ApiKeyRepository(AppConfigDbContext db) : IApiKeyRepository
     public Task<ApiKey?> BuscarPorHashAsync(string hash, CancellationToken ct = default) => db.ApiKeys.AsNoTracking().SingleOrDefaultAsync(k => k.Hash == hash, ct);
     public async Task<IReadOnlyList<ApiKey>> ListarAsync(Guid entornoId, CancellationToken ct = default) =>
         await db.ApiKeys.AsNoTracking().Where(k => k.EntornoId == entornoId).OrderByDescending(k => k.FechaCreado).ToListAsync(ct);
+    public async Task<IReadOnlyList<ApiKey>> ProximasACaducarAsync(DateTime ahoraUtc, DateTime hasta, CancellationToken ct = default) =>
+        await db.ApiKeys.AsNoTracking().Where(k => k.RevocadaEn == null && k.Expira > ahoraUtc && k.Expira <= hasta).OrderBy(k => k.Expira).ToListAsync(ct);
     public Task RegistrarUsoAsync(Guid id, DateTime ahoraUtc, CancellationToken ct = default) =>
         db.ApiKeys.Where(k => k.Id == id).ExecuteUpdateAsync(s => s.SetProperty(k => k.UltimoUso, ahoraUtc), ct);
 }
@@ -63,9 +71,59 @@ public class SesionRepository(AppConfigDbContext db) : ISesionRepository
     public Task BorrarCaducadasAsync(DateTime ahoraUtc, CancellationToken ct = default) => db.Sesiones.Where(s => s.Expira <= ahoraUtc).ExecuteDeleteAsync(ct);
 }
 
-public class AuditoriaRepository(AppConfigDbContext db) : IAuditoriaRepository
+public class AuditoriaRepository(AppConfigDbContext db, IOrigenPeticion origen) : IAuditoriaRepository
 {
-    public void Agregar(RegistroAuditoria registro) => db.Auditoria.Add(registro);
+    public void Agregar(RegistroAuditoria registro) => db.Auditoria.Add(registro.Desde(origen.Ip));
     public async Task<IReadOnlyList<RegistroAuditoria>> ListarAsync(long? anterioresA, int maximo, CancellationToken ct = default) =>
         await db.Auditoria.AsNoTracking().Where(r => anterioresA == null || r.Id < anterioresA).OrderByDescending(r => r.Id).Take(maximo).ToListAsync(ct);
+}
+
+public class ReglasRepository(AppConfigDbContext db) : IReglasRepository
+{
+    public void Agregar(ReglasProyecto reglas) => db.Reglas.Add(reglas);
+    public Task<ReglasProyecto?> ObtenerAsync(Guid proyectoId, CancellationToken ct = default) => db.Reglas.SingleOrDefaultAsync(r => r.ProyectoId == proyectoId, ct);
+}
+
+public class PropuestaRepository(AppConfigDbContext db) : IPropuestaRepository
+{
+    public void Agregar(Propuesta propuesta) => db.Propuestas.Add(propuesta);
+    public Task<Propuesta?> ObtenerAsync(Guid id, CancellationToken ct = default) => db.Propuestas.SingleOrDefaultAsync(p => p.Id == id, ct);
+    public async Task<IReadOnlyList<Propuesta>> ListarAsync(IReadOnlyCollection<Guid> entornos, bool soloPendientes, int maximo, CancellationToken ct = default) =>
+        await db.Propuestas.AsNoTracking().Where(p => entornos.Contains(p.EntornoId) && (!soloPendientes || p.Estado == EstadoPropuesta.Pendiente))
+            .OrderByDescending(p => p.Estado == EstadoPropuesta.Pendiente).ThenByDescending(p => p.Fecha).Take(maximo).ToListAsync(ct);
+    public async Task<IReadOnlyList<Guid>> TodasAsync(CancellationToken ct = default) => await db.Propuestas.Select(p => p.Id).ToListAsync(ct);
+}
+
+public class AccesoRepository(AppConfigDbContext db) : IAccesoRepository
+{
+    public Task<IntentosAcceso?> IntentosAsync(Guid usuarioId, string origen, CancellationToken ct = default) => db.Intentos.SingleOrDefaultAsync(i => i.UsuarioId == usuarioId && i.Origen == origen, ct);
+    public void Agregar(IntentosAcceso intentos) => db.Intentos.Add(intentos);
+
+    /// <summary>También deja de seguirlos, para que no se vuelvan a guardar.</summary>
+    public async Task OlvidarIntentosAsync(Guid usuarioId, IReadOnlyCollection<string> origenes, CancellationToken ct = default)
+    {
+        foreach (var seguido in db.ChangeTracker.Entries<IntentosAcceso>().ToList()) seguido.State = EntityState.Detached;
+        await db.Intentos.Where(i => i.UsuarioId == usuarioId && origenes.Contains(i.Origen)).ExecuteDeleteAsync(ct);
+    }
+
+    public Task<Dispositivo?> DispositivoAsync(string hash, CancellationToken ct = default) => db.Dispositivos.AsNoTracking().SingleOrDefaultAsync(d => d.Hash == hash, ct);
+    public void Agregar(Dispositivo dispositivo) => db.Dispositivos.Add(dispositivo);
+    public Task OlvidarDispositivosAsync(Guid usuarioId, CancellationToken ct = default) => db.Dispositivos.Where(d => d.UsuarioId == usuarioId).ExecuteDeleteAsync(ct);
+    public async Task BorrarCaducadosAsync(DateTime ahoraUtc, CancellationToken ct = default)
+    {
+        await db.Dispositivos.Where(d => d.Expira <= ahoraUtc).ExecuteDeleteAsync(ct);
+        await db.Intentos.Where(i => i.Caduca <= ahoraUtc).ExecuteDeleteAsync(ct);
+    }
+}
+
+public class LecturaRepository(AppConfigDbContext db) : ILecturaRepository
+{
+    public Task RegistrarAsync(Lectura l, CancellationToken ct = default) => db.Database.ExecuteSqlAsync($"""
+        INSERT INTO lecturas (ApiKeyId, VersionBase, Version, Ip, Nombre, Ambito, Primera, Ultima, Veces)
+        VALUES ({l.ApiKeyId}, {l.VersionBase}, {l.Version}, {l.Ip}, {l.Nombre}, {l.Ambito}, {l.Primera}, {l.Ultima}, 1)
+        ON DUPLICATE KEY UPDATE Veces = Veces + 1, Ultima = VALUES(Ultima)
+        """, ct);
+    public async Task<IReadOnlyList<Lectura>> ListarAsync(string ambito, int maximo, CancellationToken ct = default) =>
+        await db.Lecturas.AsNoTracking().Where(l => l.Ambito == ambito).OrderByDescending(l => l.Ultima).Take(maximo).ToListAsync(ct);
+    public Task BorrarAnterioresAsync(DateTime fecha, CancellationToken ct = default) => db.Lecturas.Where(l => l.Ultima < fecha).ExecuteDeleteAsync(ct);
 }

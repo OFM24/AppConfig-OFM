@@ -12,12 +12,12 @@ public class Usuario
     public const int NombreMaximo = 50;
     public const int PasswordMinimo = 12;
     public const int PasswordMaximo = 200;
-    public const int FallosMaximo = 5;
-    public static readonly TimeSpan DuracionBloqueo = TimeSpan.FromMinutes(15);
+    public const int CodigosRecuperacion = 10;
     private readonly List<Permiso> _permisos = [];
 
     private Usuario() { }
 
+    /// <param name="passwordHash">Vacío si la cuenta solo entra por el SSO.</param>
     public Usuario(string nombre, string passwordHash, bool esAdmin, DateTime ahoraUtc) =>
         (Nombre, PasswordHash, EsAdmin, FechaCreado) = (Textos.Slug(nombre, "Nombre de usuario"), passwordHash, esAdmin, ahoraUtc);
 
@@ -26,8 +26,17 @@ public class Usuario
     public string PasswordHash { get; private set; } = null!;
     public bool EsAdmin { get; private set; }
     public bool Activo { get; private set; } = true;
-    public int Fallos { get; private set; }
-    public DateTime? BloqueadoHasta { get; private set; }
+
+    /// <summary>Identificador en el SSO, si está vinculada.</summary>
+    public string? SsoId { get; private set; }
+
+    /// <summary>Secreto TOTP cifrado. No cuenta hasta que se confirma con un código.</summary>
+    public string? TotpCifrado { get; private set; }
+    public bool TieneSegundoFactor { get; private set; }
+    public long? TotpUltimoPaso { get; private set; }
+
+    /// <summary>Hashes de los que quedan por usar, separados por espacios.</summary>
+    public string? Recuperacion { get; private set; }
     public DateTime FechaCreado { get; private set; }
     public IReadOnlyList<Permiso> Permisos => _permisos;
 
@@ -51,17 +60,43 @@ public class Usuario
 
     public void CambiarEstado(bool esAdmin, bool activo) => (EsAdmin, Activo) = (esAdmin, activo);
 
-    public void CambiarPassword(string hash) => (PasswordHash, Fallos, BloqueadoHasta) = (hash, 0, null);
+    public void CambiarPassword(string hash) => PasswordHash = hash;
 
-    public bool PuedeEntrar(DateTime ahoraUtc) => Activo && !(ahoraUtc < BloqueadoHasta);
-
-    public void RegistrarAcceso() => (Fallos, BloqueadoHasta) = (0, null);
-
-    public void RegistrarFallo(DateTime ahoraUtc)
+    public void VincularSso(string? ssoId)
     {
-        if (++Fallos < FallosMaximo) return;
-        (Fallos, BloqueadoHasta) = (0, ahoraUtc + DuracionBloqueo);
+        if (ssoId is null && PasswordHash.Length == 0) throw new DominioException("Pon antes una contraseña: si no, la cuenta no podría entrar.");
+        SsoId = ssoId;
     }
+
+    /// <summary>Guarda un secreto nuevo, pendiente de confirmar.</summary>
+    public void PrepararSegundoFactor(string totpCifrado)
+    {
+        if (TieneSegundoFactor) throw new ConflictoException("Ya tienes activado el segundo factor.");
+        (TotpCifrado, TotpUltimoPaso) = (totpCifrado, null);
+    }
+
+    /// <summary>Lo activa y devuelve los códigos de recuperación, que no se podrán volver a ver.</summary>
+    public IReadOnlyList<string> ActivarSegundoFactor(long paso)
+    {
+        if (TieneSegundoFactor || TotpCifrado is null) throw new ConflictoException("No hay ningún segundo factor pendiente de activar.");
+        var codigos = Enumerable.Range(0, CodigosRecuperacion).Select(_ => Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8))).ToList();
+        (TieneSegundoFactor, TotpUltimoPaso, Recuperacion) = (true, paso, string.Join(' ', codigos.Select(Credenciales.Hash)));
+        return codigos;
+    }
+
+    public void UsarPaso(long paso) => TotpUltimoPaso = paso;
+
+    /// <summary>Gasta un código de recuperación. Devuelve false si no es válido.</summary>
+    public bool UsarRecuperacion(string codigo)
+    {
+        var quedan = (Recuperacion ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        if (!quedan.Remove(Credenciales.Hash(codigo.Trim().ToLowerInvariant()))) return false;
+        Recuperacion = string.Join(' ', quedan);
+        return true;
+    }
+
+    public void QuitarSegundoFactor() => (TieneSegundoFactor, TotpCifrado, TotpUltimoPaso, Recuperacion) = (false, null, null, null);
+    public void Recifrar(Func<string, string> recifrar) => TotpCifrado = TotpCifrado is null ? null : recifrar(TotpCifrado);
 }
 
 public class Permiso

@@ -7,3 +7,4 @@ obj/
 TestResults/
 .env
 appsettings.Local.json
+copias/

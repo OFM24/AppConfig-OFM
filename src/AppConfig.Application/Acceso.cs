@@ -5,6 +5,7 @@ namespace AppConfig.Application;
 
 public sealed record Contexto(Usuario Usuario, Proyecto Proyecto, Entorno Entorno)
 {
+    public Autoria Autoria => new(Usuario.Nombre, Usuario.Nombre);
     public string Ambito => $"{Proyecto.Clave}/{Entorno.Nombre}";
 }
 
