@@ -40,9 +40,9 @@ public class DominioTests
         var c = new Configuracion(Guid.NewGuid());
         var v1 = Publicar(c, Definir("A", "1"))!;
         var v2 = Publicar(c, Definir("A", "2"), Definir("B", "x"))!;
-        var v3 = c.Revertir(v1, 2, "luis", null, Ahora)!;
+        var v3 = c.Aplicar(c.CambiosHasta(v1), 2, "luis", null, Ahora)!;
 
-        Assert.Equal((3, "luis", "Vuelve a la versión 1"), (v3.Numero, v3.Autor, v3.Comentario));
+        Assert.Equal((3, "luis"), (v3.Numero, v3.Autor));
         Assert.Equal(v1.Entradas, c.Entradas);
         Assert.Equal(2, v2.Entradas.Count);
         Assert.Equal(["A:2->1", "B:x->"], v3.Comparar(v2).Select(d => $"{d.Clave}:{d.Antes?.Valor}->{d.Despues?.Valor}"));
@@ -113,16 +113,76 @@ public class DominioTests
     }
 
     [Fact]
-    public void Cinco_fallos_bloquean_la_cuenta_un_tiempo()
+    public void Los_fallos_bloquean_su_origen_un_tiempo()
     {
-        var usuario = new Usuario("ana", "hash", false, Ahora);
-        for (var i = 0; i < Usuario.FallosMaximo; i++)
-        {
-            Assert.True(usuario.PuedeEntrar(Ahora));
-            usuario.RegistrarFallo(Ahora);
-        }
-        Assert.False(usuario.PuedeEntrar(Ahora));
-        Assert.True(usuario.PuedeEntrar(Ahora + Usuario.DuracionBloqueo));
+        var (ip, conjunto) = (new IntentosAcceso(Guid.NewGuid(), "ip:10.0.0.1"), new IntentosAcceso(Guid.NewGuid(), IntentosAcceso.Conjunto));
+        Assert.Equal([false, false, false, false, true], Enumerable.Range(0, 5).Select(_ => ip.Fallar(Ahora)));
+        for (var i = 0; i < 5; i++) conjunto.Fallar(Ahora);
+        Assert.True(ip.Bloqueado(Ahora));
+        Assert.False(conjunto.Bloqueado(Ahora));
+        Assert.False(ip.Bloqueado(Ahora + IntentosAcceso.Duracion));
+        Assert.False(ip.Fallar(Ahora + IntentosAcceso.Duracion)); // Vuelve a contar desde cero.
+    }
+
+    [Fact]
+    public void Una_clave_excluida_no_choca_con_el_tipo_de_la_base_y_en_la_base_no_se_admite()
+    {
+        var (comun, prod) = (new Configuracion(Guid.NewGuid()), new Configuracion(Guid.NewGuid()));
+        Publicar(comun, Definir("A", "1", TipoEntrada.Numero));
+        Publicar(prod, Cambio.Excluir("A"));
+        Herencia.ComprobarTipos(comun, [prod]);
+        Assert.Equal(TipoEntrada.Excluida, Herencia.Resolver(comun, prod).Single().Entrada.Tipo);
+        Publicar(comun, Cambio.Excluir("A"));
+        Assert.Throws<DominioException>(() => Herencia.ComprobarTipos(comun, [prod]));
+        Assert.Throws<DominioException>(() => E("a", "x", TipoEntrada.Excluida));
+    }
+
+    [Fact]
+    public void Una_propuesta_se_aplica_aunque_cambien_otras_claves_pero_no_si_cambia_la_suya()
+    {
+        var c = new Configuracion(Guid.NewGuid());
+        var v1 = Publicar(c, Definir("A", "1"), Definir("B", "1"))!;
+        var propuesta = new Propuesta(c.EntornoId, 1, [Definir("A", "2")], "ana", "ana", null, Ahora);
+        Publicar(c, Definir("B", "2"));
+        Assert.Equal(["2", "2"], c.Copiar().Aplicar(propuesta, v1, Ahora)!.Entradas.Select(e => e.Valor));
+        Publicar(c, Definir("A", "3"));
+        Assert.Throws<ConflictoException>(() => c.Aplicar(propuesta, v1, Ahora));
+    }
+
+    [Fact]
+    public void Una_propuesta_la_aprueba_otra_persona_y_solo_una_vez()
+    {
+        Propuesta Nueva() => new(Guid.NewGuid(), 0, [], "api:ci", "ana", null, Ahora);
+        Assert.Throws<AccesoDenegadoException>(() => Nueva().Aprobar("Ana", Ahora));
+        var p = Nueva();
+        p.Aprobar("luis", Ahora);
+        Assert.Throws<ConflictoException>(() => p.Rechazar("luis", Ahora));
+        var retirada = Nueva();
+        retirada.Rechazar("ana", Ahora);
+        Assert.Equal((EstadoPropuesta.Aprobada, EstadoPropuesta.Retirada), (p.Estado, retirada.Estado));
+    }
+
+    [Fact]
+    public void Proteger_un_entorno_protege_tambien_la_base()
+    {
+        var proyecto = new Proyecto("p", "P", Ahora);
+        var prod = proyecto.BuscarEntorno("prod")!;
+        proyecto.Proteger(prod, true);
+        Assert.Equal(["base", "prod"], proyecto.Entornos.Where(e => e.Protegido).Select(e => e.Nombre));
+        Assert.Throws<DominioException>(() => proyecto.Proteger(proyecto.Base, false));
+        proyecto.Proteger(prod, false);
+        proyecto.Proteger(proyecto.Base, false);
+        Assert.DoesNotContain(proyecto.Entornos, e => e.Protegido);
+    }
+
+    [Fact]
+    public void Una_api_key_de_escritura_solo_cambia_lo_que_cuelga_de_su_limite()
+    {
+        var (key, valor) = ApiKey.Emitir(Guid.NewGuid(), "ci", null, "ana", Ahora, Alcance.Escritura, "Web");
+        Assert.False(valor.StartsWith(ApiKey.Prefijo)); // La versión anterior del servidor no la aceptaría como de lectura.
+        Assert.Equal([true, true, false, false], new[] { "web", "Web:Version", "WebAdmin", "Otra" }.Select(key.PuedeCambiar));
+        Assert.False(ApiKey.Emitir(Guid.NewGuid(), "web", null, "ana", Ahora).Key.PuedeCambiar("Web"));
+        Assert.Throws<DominioException>(() => ApiKey.Emitir(Guid.NewGuid(), "x", null, "ana", Ahora, Alcance.Lectura, "Web"));
     }
 
     [Fact]

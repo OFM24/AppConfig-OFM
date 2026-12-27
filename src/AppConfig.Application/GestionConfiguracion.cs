@@ -5,19 +5,29 @@ using AppConfig.Domain.Puertos;
 namespace AppConfig.Application;
 
 /// <summary>Entrada para mostrar. En los secretos el valor es siempre null: se piden uno a uno con <see cref="GestionConfiguracion.RevelarAsync"/>.</summary>
-public sealed record EntradaVisible(string Clave, TipoEntrada Tipo, string? Valor, bool Heredada, bool Sobrescribe, string? ValorBase);
-public sealed record ConfiguracionVisible(string Proyecto, string Entorno, int Version, IReadOnlyList<EntradaVisible> Entradas);
+public sealed record EntradaVisible(string Clave, TipoEntrada Tipo, string? Valor, bool Heredada, bool Sobrescribe, string? ValorBase, TipoEntrada? TipoBase);
+public sealed record ConfiguracionVisible(string Proyecto, string Entorno, int Version, bool Protegido, IReadOnlyList<EntradaVisible> Entradas);
 public sealed record DiferenciaVisible(string Clave, TipoEntrada Tipo, string Cambio, string? Antes, string? Despues);
 public sealed record VersionVisible(int Numero, string Autor, string? Comentario, DateTime Fecha, IReadOnlyList<DiferenciaVisible> Cambios);
 
 /// <summary>Cambio pedido por el usuario, con los secretos aún en claro.</summary>
-public sealed record CambioPedido(string Clave, TipoEntrada Tipo = default, string? Valor = null, bool Quitar = false)
+/// <param name="Quitar">Deja de definirla aquí: si la base la tiene, se hereda.</param>
+/// <param name="Excluir">No recibir la que hay en la base.</param>
+public sealed record CambioPedido(string Clave, TipoEntrada Tipo = default, string? Valor = null, bool Quitar = false, bool Excluir = false)
 {
+    /// <summary>Cifra los secretos para ese entorno.</summary>
+    internal static IReadOnlyList<Cambio> Preparar(IReadOnlyCollection<CambioPedido> pedidos, Guid entornoId, Puertos.ICifrador cifrador)
+    {
+        if (pedidos.Any(p => p is null)) throw new DominioException("La lista de cambios contiene elementos vacíos.");
+        return pedidos.Select(p => p.Quitar ? Cambio.Quitar(p.Clave) : p.Excluir ? Cambio.Excluir(p.Clave)
+            : Cambio.Definir(Entrada.Crear(p.Clave, p.Tipo, p.Valor, (clave, valor) => cifrador.Cifrar(valor, entornoId, clave)))).ToList();
+    }
+
     public override string ToString() => $"{Clave} ({Tipo})"; // Sin el valor: puede ser un secreto.
 }
 
 public class GestionConfiguracion(Acceso acceso, IConfiguracionRepository configuraciones, IAuditoriaRepository auditoria, IUnidadTrabajo trabajo,
-    ICifrador cifrador, INotificadorCambios notificador, TimeProvider reloj)
+    ICifrador cifrador, Publicador publicador, TimeProvider reloj)
 {
     public const int HistorialPagina = 50;
 
@@ -26,27 +36,24 @@ public class GestionConfiguracion(Acceso acceso, IConfiguracionRepository config
         var contexto = await acceso.EntornoAsync(actor, proyecto, entorno, Nivel.Lector, ct);
         var (configuracionBase, propia) = await CargarAsync(contexto, ct);
         var entradas = Herencia.Resolver(configuracionBase, propia).Select(e => new EntradaVisible(
-            e.Entrada.Clave, e.Entrada.Tipo, Mostrar(e.Entrada), e.Heredada, e.ValorBase is not null, Mostrar(e.ValorBase))).ToList();
-        return new(contexto.Proyecto.Clave, contexto.Entorno.Nombre, (propia ?? configuracionBase).Version, entradas);
+            e.Entrada.Clave, e.Entrada.Tipo, Mostrar(e.Entrada), e.Heredada, e.ValorBase is not null, Mostrar(e.ValorBase), e.ValorBase?.Tipo)).ToList();
+        return new(contexto.Proyecto.Clave, contexto.Entorno.Nombre, (propia ?? configuracionBase).Version, contexto.Entorno.Protegido, entradas);
     }
 
-    /// <summary>Publica los cambios como una versión nueva y devuelve su número.</summary>
-    public async Task<int> PublicarAsync(Guid actor, string proyecto, string entorno, int versionEsperada, IReadOnlyCollection<CambioPedido> pedidos, string? comentario, CancellationToken ct = default)
+    /// <summary>Publica los cambios como una versión nueva o, en un entorno protegido, los propone.</summary>
+    public async Task<ResultadoPublicacion> PublicarAsync(Guid actor, string proyecto, string entorno, int versionEsperada, IReadOnlyCollection<CambioPedido> pedidos, string? comentario, CancellationToken ct = default)
     {
         var contexto = await acceso.EntornoAsync(actor, proyecto, entorno, Nivel.Editor, ct);
-        if (pedidos.Any(p => p is null)) throw new DominioException("La lista de cambios contiene elementos vacíos.");
-        var id = contexto.Entorno.Id;
-        var cambios = pedidos.Select(p => p.Quitar
-            ? Cambio.Quitar(p.Clave)
-            : Cambio.Definir(Entrada.Crear(p.Clave, p.Tipo, p.Valor, (clave, valor) => cifrador.Cifrar(valor, id, clave)))).ToList();
-        return await CambiarAsync(contexto, "config.publicada", c => c.Aplicar(cambios, versionEsperada, contexto.Usuario.Nombre, comentario, reloj.Ahora()), ct);
+        var cambios = CambioPedido.Preparar(pedidos, contexto.Entorno.Id, cifrador);
+        return await publicador.PublicarAsync(contexto.Proyecto, contexto.Entorno, versionEsperada, _ => cambios, contexto.Autoria, comentario, ct: ct);
     }
 
-    public async Task<int> RevertirAsync(Guid actor, string proyecto, string entorno, int numero, int versionEsperada, string? comentario, CancellationToken ct = default)
+    public async Task<ResultadoPublicacion> RevertirAsync(Guid actor, string proyecto, string entorno, int numero, int versionEsperada, string? comentario, CancellationToken ct = default)
     {
         var contexto = await acceso.EntornoAsync(actor, proyecto, entorno, Nivel.Editor, ct);
         var destino = await VersionAsync(contexto, numero, ct);
-        return await CambiarAsync(contexto, "config.revertida", c => c.Revertir(destino, versionEsperada, contexto.Usuario.Nombre, comentario, reloj.Ahora()), ct);
+        return await publicador.PublicarAsync(contexto.Proyecto, contexto.Entorno, versionEsperada, c => c.CambiosHasta(destino), contexto.Autoria,
+            string.IsNullOrWhiteSpace(comentario) ? $"Vuelve a la versión {numero}" : comentario, "config.revertida", ct);
     }
 
     public async Task<IReadOnlyList<ResumenVersion>> HistorialAsync(Guid actor, string proyecto, string entorno, int? anterioresA, CancellationToken ct = default)
@@ -60,8 +67,7 @@ public class GestionConfiguracion(Acceso acceso, IConfiguracionRepository config
         var contexto = await acceso.EntornoAsync(actor, proyecto, entorno, Nivel.Lector, ct);
         var version = await VersionAsync(contexto, numero, ct);
         var anterior = await configuraciones.ObtenerVersionAsync(contexto.Entorno.Id, numero - 1, ct);
-        return new(version.Numero, version.Autor, version.Comentario, version.Fecha, version.Comparar(anterior).Select(d => new DiferenciaVisible(
-            d.Clave, (d.Despues ?? d.Antes)!.Tipo, d.Antes is null ? "nueva" : d.Despues is null ? "quitada" : "modificada", Mostrar(d.Antes), Mostrar(d.Despues))).ToList());
+        return new(version.Numero, version.Autor, version.Comentario, version.Fecha, version.Comparar(anterior).Select(Mostrar).ToList());
     }
 
     /// <summary>
@@ -78,23 +84,6 @@ public class GestionConfiguracion(Acceso acceso, IConfiguracionRepository config
         return cifrador.Descifrar(entrada.Valor, contexto.Entorno.Id, entrada.Clave);
     }
 
-    private async Task<int> CambiarAsync(Contexto contexto, string accion, Func<Configuracion, VersionConfiguracion?> cambio, CancellationToken ct)
-    {
-        // Cambiar la base afecta a todos los entornos; cambiar otro, solo a la relación con la base.
-        var ids = contexto.Entorno.EsBase ? contexto.Proyecto.Entornos.Select(e => e.Id).ToArray() : [contexto.Entorno.Id, contexto.Proyecto.Base.Id];
-        var todas = await configuraciones.ObtenerAsync(ids, ct);
-        var configuracion = todas.Single(c => c.EntornoId == contexto.Entorno.Id);
-        if (cambio(configuracion) is not { } version) return configuracion.Version;
-
-        var configuracionBase = todas.Single(c => c.EntornoId == contexto.Proyecto.Base.Id);
-        Herencia.ComprobarTipos(configuracionBase, todas.Where(c => c != configuracionBase));
-        configuraciones.AgregarVersion(version);
-        auditoria.Agregar(new(contexto.Usuario.Nombre, accion, contexto.Ambito, $"v{version.Numero}" + (version.Comentario is null ? "" : ": " + version.Comentario), reloj.Ahora()));
-        await trabajo.GuardarAsync(ct);
-        notificador.Avisar(contexto.Proyecto.Id);
-        return version.Numero;
-    }
-
     private async Task<(Configuracion Base, Configuracion? Propia)> CargarAsync(Contexto contexto, CancellationToken ct)
     {
         var baseId = contexto.Proyecto.Base.Id;
@@ -105,5 +94,8 @@ public class GestionConfiguracion(Acceso acceso, IConfiguracionRepository config
     private async Task<VersionConfiguracion> VersionAsync(Contexto contexto, int numero, CancellationToken ct) =>
         await configuraciones.ObtenerVersionAsync(contexto.Entorno.Id, numero, ct) ?? throw new NoEncontradoException($"La versión {numero} no existe.");
 
-    private static string? Mostrar(Entrada? entrada) => entrada is null or { Tipo: TipoEntrada.Secreto } ? null : entrada.Valor;
+    internal static DiferenciaVisible Mostrar(Diferencia d) => new(d.Clave, (d.Despues ?? d.Antes)!.Tipo,
+        d.Despues?.Tipo == TipoEntrada.Excluida ? "excluida" : d.Antes is null ? "nueva" : d.Despues is null ? "quitada" : "modificada", Mostrar(d.Antes), Mostrar(d.Despues));
+
+    internal static string? Mostrar(Entrada? entrada) => entrada is null or { Tipo: TipoEntrada.Secreto or TipoEntrada.Excluida } ? null : entrada.Valor;
 }

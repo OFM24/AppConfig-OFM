@@ -18,4 +18,12 @@ public class RegistroAuditoria
     public string? Ambito { get; private set; }
     public string? Detalle { get; private set; }
     public DateTime Fecha { get; private set; }
+
+    /// <summary>Desde dónde se hizo. Null si fue el propio servidor.</summary>
+    public string? Ip { get; private set; }
+    public RegistroAuditoria Desde(string? ip)
+    {
+        Ip = ip;
+        return this;
+    }
 }

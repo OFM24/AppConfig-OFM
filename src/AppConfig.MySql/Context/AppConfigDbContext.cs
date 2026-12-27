@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Text.Json;
 using AppConfig.Domain;
 using AppConfig.Domain.Puertos;
@@ -18,7 +19,14 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
     public DbSet<Configuracion> Configuraciones => Set<Configuracion>();
     public DbSet<VersionConfiguracion> Versiones => Set<VersionConfiguracion>();
     public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
+    public DbSet<ReglasProyecto> Reglas => Set<ReglasProyecto>();
+    public DbSet<Propuesta> Propuestas => Set<Propuesta>();
+    public DbSet<IntentosAcceso> Intentos => Set<IntentosAcceso>();
+    public DbSet<Dispositivo> Dispositivos => Set<Dispositivo>();
+    public DbSet<Lectura> Lecturas => Set<Lectura>();
     public DbSet<RegistroAuditoria> Auditoria => Set<RegistroAuditoria>();
+
+    public void Olvidar() => ChangeTracker.Clear();
 
     public async Task GuardarAsync(CancellationToken ct = default)
     {
@@ -38,6 +46,9 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
         {
             e.ToTable("usuarios");
             e.Property(x => x.Id).ValueGeneratedNever();
+            // Un código del segundo factor no puede servir dos veces, ni siquiera a la vez.
+            e.Property(x => x.TotpUltimoPaso).IsConcurrencyToken();
+            e.Property(x => x.Recuperacion).IsConcurrencyToken();
             e.HasMany(x => x.Permisos).WithOne().HasForeignKey(p => p.UsuarioId).OnDelete(DeleteBehavior.Cascade);
             e.Navigation(x => x.Permisos).AutoInclude();
         });
@@ -89,16 +100,60 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
             e.Property(x => x.Id).ValueGeneratedNever();
             e.HasOne<Entorno>().WithMany().HasForeignKey(x => x.EntornoId).OnDelete(DeleteBehavior.Cascade);
         });
+        model.Entity<ReglasProyecto>(e =>
+        {
+            e.ToTable("reglas");
+            e.HasKey(x => x.ProyectoId);
+            e.Property(x => x.ProyectoId).ValueGeneratedNever();
+            e.Property(x => x.Version).IsConcurrencyToken();
+            ComoJson(e.Property(x => x.Reglas), v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null), v => JsonSerializer.Deserialize<List<Regla>>(v, (JsonSerializerOptions?)null)!);
+            e.HasOne<Proyecto>().WithOne().HasForeignKey<ReglasProyecto>(x => x.ProyectoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<Propuesta>(e =>
+        {
+            e.ToTable("propuestas");
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Estado).IsConcurrencyToken(); // Dos personas la revisan a la vez: solo cuenta una.
+            ComoJson(e.Property(x => x.Cambios), v => Escribir(v), v => LeerCambios(v));
+            e.HasOne<Entorno>().WithMany().HasForeignKey(x => x.EntornoId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<IntentosAcceso>(e =>
+        {
+            e.ToTable("intentos_acceso");
+            e.HasKey(x => new { x.UsuarioId, x.Origen });
+            e.Property(x => x.Fallos).IsConcurrencyToken();
+            e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<Dispositivo>(e =>
+        {
+            e.ToTable("dispositivos");
+            e.HasKey(x => x.Hash);
+            e.HasOne<Usuario>().WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<Lectura>(e =>
+        {
+            e.ToTable("lecturas");
+            e.HasKey(x => new { x.ApiKeyId, x.VersionBase, x.Version, x.Ip });
+        });
         model.Entity<RegistroAuditoria>().ToTable("auditoria");
     }
 
-    private static void ComoJson(PropertyBuilder<IReadOnlyList<Entrada>> propiedad) => propiedad.HasColumnType("longtext").HasConversion(
-        new ValueConverter<IReadOnlyList<Entrada>, string>(v => Escribir(v), v => Leer(v)),
-        new ValueComparer<IReadOnlyList<Entrada>>((a, b) => a!.SequenceEqual(b!), v => v.Count, v => v)); // Las listas no se modifican: no hace falta copiarlas.
+    private static void ComoJson(PropertyBuilder<IReadOnlyList<Entrada>> propiedad) => ComoJson(propiedad, v => Escribir(v), v => Leer(v));
+
+    private static void ComoJson<T>(PropertyBuilder<IReadOnlyList<T>> propiedad, Expression<Func<IReadOnlyList<T>, string>> escribir, Expression<Func<string, IReadOnlyList<T>>> leer) => propiedad.HasColumnType("longtext").HasConversion(
+        new ValueConverter<IReadOnlyList<T>, string>(escribir, leer),
+        new ValueComparer<IReadOnlyList<T>>((a, b) => a!.SequenceEqual(b!), v => v.Count, v => v)); // Las listas no se modifican: no hace falta copiarlas.
 
     private static string Escribir(IReadOnlyList<Entrada> entradas) => JsonSerializer.Serialize(entradas.Select(e => new EntradaGuardada(e.Clave, e.Tipo, e.Valor)));
     private static IReadOnlyList<Entrada> Leer(string json) =>
         JsonSerializer.Deserialize<List<EntradaGuardada>>(json)!.Select(e => Entrada.Restaurar(e.Clave, e.Tipo, e.Valor)).ToList();
+
+    private static string Escribir(IReadOnlyList<Cambio> cambios) =>
+        JsonSerializer.Serialize(cambios.Select(c => new CambioGuardado(c.Clave, c.Entrada is null ? null : new EntradaGuardada(c.Entrada.Clave, c.Entrada.Tipo, c.Entrada.Valor))));
+    private static IReadOnlyList<Cambio> LeerCambios(string json) =>
+        JsonSerializer.Deserialize<List<CambioGuardado>>(json)!.Select(c => new Cambio(c.Clave, c.Entrada is null ? null : Entrada.Restaurar(c.Entrada.Clave, c.Entrada.Tipo, c.Entrada.Valor))).ToList();
+
+    private sealed record CambioGuardado(string Clave, EntradaGuardada? Entrada);
 
     /// <summary>Formato en la base de datos, independiente del dominio.</summary>
     private sealed record EntradaGuardada(string Clave, TipoEntrada Tipo, string Valor);

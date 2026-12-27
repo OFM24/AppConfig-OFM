@@ -26,7 +26,9 @@ public static class ServiceExtensions
         servicios.AddScoped<IUnidadTrabajo>(s => s.GetRequiredService<AppConfigDbContext>());
         servicios.AddScoped<IProyectoRepository, ProyectoRepository>().AddScoped<IConfiguracionRepository, ConfiguracionRepository>()
             .AddScoped<IUsuarioRepository, UsuarioRepository>().AddScoped<IApiKeyRepository, ApiKeyRepository>()
-            .AddScoped<ISesionRepository, SesionRepository>().AddScoped<IAuditoriaRepository, AuditoriaRepository>();
+            .AddScoped<ISesionRepository, SesionRepository>().AddScoped<IAuditoriaRepository, AuditoriaRepository>()
+            .AddScoped<IReglasRepository, ReglasRepository>().AddScoped<IPropuestaRepository, PropuestaRepository>()
+            .AddScoped<IAccesoRepository, AccesoRepository>().AddScoped<ILecturaRepository, LecturaRepository>();
         servicios.AddSingleton(new DataBaseInitializer(cadena));
 
         // El driver no atiende a la cancelación mientras negocia la conexión: el límite va en la cadena.

@@ -8,10 +8,12 @@ public enum TipoEntrada
     Texto = 1,
     Numero = 2,
     Json = 3,
-    /// <summary>Interruptor de funcionalidad: true o false.</summary>
+    /// <summary>Interruptor de funcionalidad: true, false o una <see cref="Segmentacion"/>.</summary>
     Flag = 4,
     /// <summary>Su valor solo existe cifrado fuera de la memoria.</summary>
-    Secreto = 5
+    Secreto = 5,
+    /// <summary>El entorno no quiere la clave que hereda: la aplicación no la recibe.</summary>
+    Excluida = 6
 }
 
 /// <summary>Par clave-valor inmutable. En los secretos, <see cref="Valor"/> es el texto cifrado.</summary>
@@ -40,11 +42,18 @@ public sealed partial record Entrada
             TipoEntrada.Texto => valor,
             TipoEntrada.Numero => ValidarJson(clave, valor, "un número", JsonValueKind.Number),
             TipoEntrada.Json => ValidarJson(clave, valor, "un objeto o una lista JSON", JsonValueKind.Object, JsonValueKind.Array),
-            TipoEntrada.Flag => valor.Trim().ToLowerInvariant() is "true" or "false" ? valor.Trim().ToLowerInvariant() : throw new DominioException($"'{clave}': un flag solo puede ser true o false."),
+            TipoEntrada.Flag => Segmentacion.Normalizar(clave, valor),
             TipoEntrada.Secreto => valor.Length > 0 ? cifrar(clave, valor) : throw new DominioException($"'{clave}': un secreto no puede estar vacío."),
             _ => throw new DominioException($"'{clave}': tipo desconocido.")
         });
     }
+
+    /// <summary>Marca que un entorno pone sobre una clave heredada para no recibirla.</summary>
+    public static Entrada Excluir(string? clave) => new(ValidarClave(clave), TipoEntrada.Excluida, "null");
+
+    /// <summary>El mismo secreto con otro cifrado. Las demás entradas no cambian.</summary>
+    /// <param name="recifrar">Recibe la clave y el texto cifrado.</param>
+    public Entrada Recifrar(Func<string, string, string> recifrar) => Tipo == TipoEntrada.Secreto ? new(Clave, Tipo, recifrar(Clave, Valor)) : this;
 
     /// <summary>Recupera una entrada guardada sin validarla: endurecer una regla no debe impedir leer versiones antiguas.</summary>
     public static Entrada Restaurar(string clave, TipoEntrada tipo, string valor) => new(clave, tipo, valor);
@@ -80,5 +89,6 @@ public sealed partial record Entrada
 public sealed record Cambio(string Clave, Entrada? Entrada)
 {
     public static Cambio Definir(Entrada entrada) => new(entrada.Clave, entrada);
+    public static Cambio Excluir(string clave) => Definir(Entrada.Excluir(clave));
     public static Cambio Quitar(string clave) => new(Entrada.ValidarClave(clave), null);
 }

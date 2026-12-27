@@ -16,15 +16,27 @@ public class CifradorAesGcm : ICifrador
     public CifradorAesGcm(IOptions<AppConfigOptions> opciones)
     {
         _actual = Agregar(opciones.Value.ClaveMaestra);
-        foreach (var anterior in opciones.Value.ClavesAnteriores) Agregar(anterior);
+        foreach (var anterior in opciones.Value.ClavesAnteriores.Where(c => c.Length > 0)) Agregar(anterior);
     }
 
     public string Cifrar(string texto, Guid entornoId, string clave)
     {
+        return Cifrar(texto, entornoId, clave, RandomNumberGenerator.GetBytes(Nonce));
+    }
+
+    /// <summary>
+    /// El nonce sale del texto cifrado anterior: dos versiones que compartían un secreto lo siguen compartiendo, y no parece que haya cambiado.
+    /// Es seguro porque un mismo nonce solo se repite con el mismo contenido.
+    /// </summary>
+    public string Recifrar(string cifrado, Guid entornoId, string clave) => cifrado.StartsWith($"{Formato}.{_actual}.", StringComparison.Ordinal)
+        ? cifrado
+        : Cifrar(Descifrar(cifrado, entornoId, clave), entornoId, clave, HMACSHA256.HashData(_claves[_actual], Encoding.UTF8.GetBytes("recifrar|" + cifrado)).AsSpan(0, Nonce));
+
+    private string Cifrar(string texto, Guid entornoId, string clave, ReadOnlySpan<byte> nonce)
+    {
         var claro = Encoding.UTF8.GetBytes(texto);
         var datos = new byte[Nonce + Tag + claro.Length];
-        var nonce = datos.AsSpan(0, Nonce);
-        RandomNumberGenerator.Fill(nonce);
+        nonce.CopyTo(datos);
         using var aes = new AesGcm(_claves[_actual], Tag);
         aes.Encrypt(nonce, claro, datos.AsSpan(Nonce + Tag), datos.AsSpan(Nonce, Tag), Asociados(entornoId, clave));
         return $"{Formato}.{_actual}.{Convert.ToBase64String(datos)}";

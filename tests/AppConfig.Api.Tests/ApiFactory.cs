@@ -25,7 +25,8 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public const string AdminPassword = "clave-de-prueba-inicial";
     public const string Password = "clave-de-prueba-larga";
     private MySqlContainer? _contenedor;
-    private string _cadena = "";
+    private string _cadena = "", _servidor = "";
+    private Dictionary<string, string> _ajustes = [];
 
     public async Task InitializeAsync()
     {
@@ -36,7 +37,23 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             await _contenedor.StartAsync();
             servidor = _contenedor.GetConnectionString();
         }
+        Usar(servidor);
+    }
+
+    private void Usar(string servidor)
+    {
+        _servidor = servidor;
         _cadena = new MySqlConnectionStringBuilder(servidor) { Database = "appconfig_test_" + Guid.NewGuid().ToString("N") }.ConnectionString;
+    }
+
+    /// <summary>Otro servidor de AppConfig con ajustes distintos.</summary>
+    /// <param name="mismaBase">False: con su propia base de datos, vacía.</param>
+    public ApiFactory Otro(Dictionary<string, string> ajustes, bool mismaBase = false)
+    {
+        var otro = new ApiFactory { _ajustes = ajustes };
+        otro.Usar(_servidor);
+        if (mismaBase) otro._cadena = _cadena;
+        return otro;
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -46,7 +63,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             ["ConnectionStrings:AppConfig"] = _cadena, ["AppConfig:ClaveMaestra"] = Convert.ToBase64String(new byte[32]), ["AppConfig:LoginsPorMinuto"] = "100000",
             ["APPCONFIG_ADMIN_USER"] = "admin", ["APPCONFIG_ADMIN_PASSWORD"] = AdminPassword
-        }) builder.UseSetting(clave, valor);
+        }.Concat(_ajustes)) builder.UseSetting(clave, valor);
     }
 
     async Task IAsyncLifetime.DisposeAsync()
@@ -95,8 +112,8 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public static Task<HttpResponseMessage> ConcederAsync(HttpClient admin, string id, string ruta, string entorno, string? nivel) =>
         admin.PutAsJsonAsync($"/api/usuarios/{id}/permisos", new { proyecto = ruta.Split('/')[3], entorno, nivel });
 
-    public static async Task<string> KeyAsync(HttpClient admin, string entorno) =>
-        (await (await admin.PostAsJsonAsync(entorno + "/keys", new { nombre = "tests" })).JsonAsync())["valor"]!.GetValue<string>();
+    public static async Task<string> KeyAsync(HttpClient admin, string entorno, object? datos = null) =>
+        (await (await admin.PostAsJsonAsync(entorno + "/keys", datos ?? new { nombre = "tests" })).JsonAsync())["valor"]!.GetValue<string>();
 }
 
 public static class HttpExtensions

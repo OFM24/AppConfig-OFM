@@ -5,6 +5,9 @@ public interface IUnidadTrabajo
 {
     /// <exception cref="ConflictoException">Otro cambio se ha adelantado o el elemento ya existe.</exception>
     Task GuardarAsync(CancellationToken ct = default);
+
+    /// <summary>Descarta los cambios sin guardar y suelta lo leído.</summary>
+    void Olvidar();
 }
 
 public interface IProyectoRepository
@@ -20,6 +23,10 @@ public interface IConfiguracionRepository
 {
     void Agregar(Configuracion configuracion);
     void AgregarVersion(VersionConfiguracion version);
+    Task<IReadOnlyList<(Guid EntornoId, int Numero)>> TodasLasVersionesAsync(CancellationToken ct = default);
+
+    /// <summary>Con seguimiento: los cambios se guardan.</summary>
+    Task<VersionConfiguracion?> ObtenerVersionParaCambiarAsync(Guid entornoId, int numero, CancellationToken ct = default);
 
     /// <summary>Las lee en una sola consulta, para que base y entorno sean del mismo momento.</summary>
     Task<IReadOnlyList<Configuracion>> ObtenerAsync(IReadOnlyCollection<Guid> entornos, CancellationToken ct = default);
@@ -39,6 +46,7 @@ public interface IUsuarioRepository
     void Agregar(Usuario usuario);
     Task<Usuario?> ObtenerAsync(Guid id, CancellationToken ct = default);
     Task<Usuario?> BuscarPorNombreAsync(string nombre, CancellationToken ct = default);
+    Task<Usuario?> BuscarPorSsoAsync(string ssoId, CancellationToken ct = default);
     Task<IReadOnlyList<Usuario>> ListarAsync(CancellationToken ct = default);
     Task<bool> HayAdministradorAsync(CancellationToken ct = default);
 }
@@ -49,6 +57,8 @@ public interface IApiKeyRepository
     Task<ApiKey?> ObtenerAsync(Guid id, CancellationToken ct = default);
     Task<ApiKey?> BuscarPorHashAsync(string hash, CancellationToken ct = default);
     Task<IReadOnlyList<ApiKey>> ListarAsync(Guid entornoId, CancellationToken ct = default);
+    /// <summary>Vigentes que caducan antes de esa fecha, en cualquier entorno.</summary>
+    Task<IReadOnlyList<ApiKey>> ProximasACaducarAsync(DateTime ahoraUtc, DateTime hasta, CancellationToken ct = default);
     Task RegistrarUsoAsync(Guid id, DateTime ahoraUtc, CancellationToken ct = default);
 }
 
@@ -65,4 +75,45 @@ public interface IAuditoriaRepository
 {
     void Agregar(RegistroAuditoria registro);
     Task<IReadOnlyList<RegistroAuditoria>> ListarAsync(long? anterioresA, int maximo, CancellationToken ct = default);
+}
+
+public interface IReglasRepository
+{
+    void Agregar(ReglasProyecto reglas);
+    Task<ReglasProyecto?> ObtenerAsync(Guid proyectoId, CancellationToken ct = default);
+}
+
+public interface IPropuestaRepository
+{
+    void Agregar(Propuesta propuesta);
+    Task<Propuesta?> ObtenerAsync(Guid id, CancellationToken ct = default);
+
+    /// <summary>De la más reciente a la más antigua.</summary>
+    Task<IReadOnlyList<Propuesta>> ListarAsync(IReadOnlyCollection<Guid> entornos, bool soloPendientes, int maximo, CancellationToken ct = default);
+    Task<IReadOnlyList<Guid>> TodasAsync(CancellationToken ct = default);
+}
+
+public interface IAccesoRepository
+{
+    Task<IntentosAcceso?> IntentosAsync(Guid usuarioId, string origen, CancellationToken ct = default);
+    void Agregar(IntentosAcceso intentos);
+    Task OlvidarIntentosAsync(Guid usuarioId, IReadOnlyCollection<string> origenes, CancellationToken ct = default);
+    Task<Dispositivo?> DispositivoAsync(string hash, CancellationToken ct = default);
+    void Agregar(Dispositivo dispositivo);
+    Task OlvidarDispositivosAsync(Guid usuarioId, CancellationToken ct = default);
+    Task BorrarCaducadosAsync(DateTime ahoraUtc, CancellationToken ct = default);
+}
+
+public interface ILecturaRepository
+{
+    /// <summary>La guarda al momento. Si ya consta la misma entrega, suma una vez.</summary>
+    Task RegistrarAsync(Lectura lectura, CancellationToken ct = default);
+    Task<IReadOnlyList<Lectura>> ListarAsync(string ambito, int maximo, CancellationToken ct = default);
+    Task BorrarAnterioresAsync(DateTime fecha, CancellationToken ct = default);
+}
+
+/// <summary>De dónde llega lo que se está haciendo.</summary>
+public interface IOrigenPeticion
+{
+    string? Ip { get; }
 }

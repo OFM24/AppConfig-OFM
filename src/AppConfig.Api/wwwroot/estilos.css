@@ -42,7 +42,7 @@ label.linea { display: flex; align-items: center; gap: .5rem; }
 .cabecera nav { display: flex; flex-wrap: wrap; gap: 1rem; margin-right: auto; }
 .cabecera nav a { color: var(--suave); text-decoration: none; }
 .cabecera nav a:hover, .cabecera nav a[aria-current] { color: var(--acento); }
-main { max-width: 1120px; margin: 0 auto; padding: 1.5rem 1.5rem 7rem; display: grid; gap: 1.25rem; }
+main { max-width: 1120px; margin: 0 auto; padding: 1.5rem 1.5rem 7rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
 .fila { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
 .fila > .crece { flex: 1 1 14rem; }
 .panel { background: var(--panel); border: 1px solid var(--borde); border-radius: 10px; }
@@ -65,7 +65,7 @@ table { width: 100%; border-collapse: collapse; }
 th { text-align: left; font-size: .8rem; font-weight: 600; color: var(--suave); }
 th, td { padding: .55rem 1rem; border-bottom: 1px solid var(--borde); vertical-align: middle; }
 tr:last-child td { border-bottom: 0; }
-td.valor { font-family: var(--mono); font-size: .88em; max-width: 26rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+td.valor { min-width: 9rem; font-family: var(--mono); font-size: .88em; max-width: 26rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 td.acciones { text-align: right; white-space: nowrap; }
 tr.pendiente { background: var(--cambio); }
 tr.quitada .clave, tr.quitada .valor { text-decoration: line-through; opacity: .7; }
@@ -98,3 +98,12 @@ form .fin { display: flex; justify-content: flex-end; gap: .5rem; }
 #avisos > .error { border-left-color: var(--peligro); }
 @media (max-width: 640px) { main { padding: 1rem 1rem 9rem; } th, td { padding: .5rem .6rem; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.bloque { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; }
+.aviso { padding: .7rem 1.25rem; border-left: 4px solid var(--acento); }
+.aviso ul { margin: .4rem 0 0; padding-left: 1.2rem; }
+.boton { display: inline-block; padding: .4rem .8rem; border: 1px solid var(--borde); border-radius: 6px; color: var(--texto); text-align: center; text-decoration: none; }
+.boton:hover { border-color: var(--acento); }
+.fila > .crece.corto { flex-basis: 8rem; }
+.qr { width: 13rem; justify-self: center; background: #fff; border-radius: 8px; }
+.cabecera > a[href="#/cuenta"] { color: var(--suave); }

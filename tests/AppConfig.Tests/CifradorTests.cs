@@ -42,6 +42,17 @@ public class CifradorTests
         Assert.Contains("ClavesAnteriores", Assert.ThrowsAny<CryptographicException>(() => Crear(nueva).Descifrar(cifrado, Entorno, "a")).Message);
     }
 
+    [Fact]
+    public void Recifrar_usa_la_clave_nueva_y_da_siempre_lo_mismo()
+    {
+        var (vieja, nueva) = (NuevaClave(), NuevaClave());
+        var antes = Crear(vieja).Cifrar("x", Entorno, "a");
+        var despues = Crear(nueva, vieja).Recifrar(antes, Entorno, "a");
+        Assert.Equal(despues, Crear(nueva, vieja).Recifrar(antes, Entorno, "a"));
+        Assert.Equal("x", Crear(nueva).Descifrar(despues, Entorno, "a"));
+        Assert.Equal(despues, Crear(nueva).Recifrar(despues, Entorno, "a"));
+    }
+
     [Theory]
     [InlineData("corta")]
     [InlineData("AAAAAAAAAAAAAAAAAAAAAA==")]

@@ -5,16 +5,16 @@ using AppConfig.Domain.Puertos;
 namespace AppConfig.Application;
 
 public sealed record PermisoVisible(string Proyecto, string Entorno, Nivel Nivel);
-public sealed record UsuarioVisible(Guid Id, string Nombre, bool EsAdmin, bool Activo, IReadOnlyList<PermisoVisible> Permisos);
+public sealed record UsuarioVisible(Guid Id, string Nombre, bool EsAdmin, bool Activo, bool SegundoFactor, bool Sso, IReadOnlyList<PermisoVisible> Permisos);
 
-public class GestionUsuarios(Acceso acceso, IUsuarioRepository usuarios, IProyectoRepository proyectos, ISesionRepository sesiones, IAuditoriaRepository auditoria,
+public class GestionUsuarios(Acceso acceso, IUsuarioRepository usuarios, IProyectoRepository proyectos, ISesionRepository sesiones, IAccesoRepository accesos, IAuditoriaRepository auditoria,
     IHasherPassword hasher, IUnidadTrabajo trabajo, TimeProvider reloj)
 {
     public async Task<IReadOnlyList<UsuarioVisible>> ListarAsync(Guid actor, CancellationToken ct = default)
     {
         await acceso.AdministradorAsync(actor, ct);
         var entornos = (await proyectos.ListarAsync(ct)).SelectMany(p => p.Entornos.Select(e => (p.Clave, Entorno: e))).ToDictionary(x => x.Entorno.Id);
-        return (await usuarios.ListarAsync(ct)).Select(u => new UsuarioVisible(u.Id, u.Nombre, u.EsAdmin, u.Activo,
+        return (await usuarios.ListarAsync(ct)).Select(u => new UsuarioVisible(u.Id, u.Nombre, u.EsAdmin, u.Activo, u.TieneSegundoFactor, u.SsoId is not null,
             u.Permisos.Where(p => entornos.ContainsKey(p.EntornoId)).Select(p => (entornos[p.EntornoId].Clave, entornos[p.EntornoId].Entorno, p.Nivel))
                 .OrderBy(p => p.Clave).ThenBy(p => p.Entorno.Orden).Select(p => new PermisoVisible(p.Clave, p.Entorno.Nombre, p.Nivel)).ToList())).ToList();
     }
@@ -43,7 +43,19 @@ public class GestionUsuarios(Acceso acceso, IUsuarioRepository usuarios, IProyec
         auditoria.Agregar(new(admin.Nombre, "usuario.modificado", null,
             $"{usuario.Nombre}: admin={(esAdmin ? "sí" : "no")}, activo={(activo ? "sí" : "no")}{(string.IsNullOrEmpty(passwordNueva) ? "" : ", contraseña nueva")}", reloj.Ahora()));
         await trabajo.GuardarAsync(ct);
-        if (!activo || !string.IsNullOrEmpty(passwordNueva)) await sesiones.CerrarTodasAsync(id, ct);
+        if (!activo || !string.IsNullOrEmpty(passwordNueva)) await CerrarTodoAsync(id, ct);
+    }
+
+    /// <summary>Para quien ha perdido el móvil y los códigos de recuperación.</summary>
+    public async Task RestablecerSegundoFactorAsync(Guid actor, Guid id, CancellationToken ct = default)
+    {
+        var admin = await acceso.AdministradorAsync(actor, ct);
+        if (actor == id) throw new DominioException("Quítalo desde tu cuenta, con un código.");
+        var usuario = await ObtenerAsync(id, ct);
+        usuario.QuitarSegundoFactor();
+        auditoria.Agregar(new(admin.Nombre, "2fa.restablecido", null, usuario.Nombre, reloj.Ahora()));
+        await trabajo.GuardarAsync(ct);
+        await CerrarTodoAsync(id, ct);
     }
 
     /// <param name="nivel">Null retira el permiso.</param>
@@ -61,11 +73,18 @@ public class GestionUsuarios(Acceso acceso, IUsuarioRepository usuarios, IProyec
     public async Task CambiarMiPasswordAsync(Guid actor, string actual, string nueva, CancellationToken ct = default)
     {
         var usuario = await acceso.UsuarioAsync(actor, ct);
+        if (usuario.PasswordHash.Length == 0) throw new DominioException("Tu cuenta entra por el SSO. Si también quieres una contraseña, pídesela a un administrador.");
         if (actual.Length > Usuario.PasswordMaximo || !hasher.Verificar(usuario.PasswordHash, actual)) throw new DominioException("La contraseña actual no es correcta.");
         CambiarPassword(usuario, nueva);
         auditoria.Agregar(new(usuario.Nombre, "password.cambiada", null, null, reloj.Ahora()));
         await trabajo.GuardarAsync(ct);
-        await sesiones.CerrarTodasAsync(actor, ct);
+        await CerrarTodoAsync(actor, ct);
+    }
+
+    private async Task CerrarTodoAsync(Guid id, CancellationToken ct)
+    {
+        await sesiones.CerrarTodasAsync(id, ct);
+        await accesos.OlvidarDispositivosAsync(id, ct);
     }
 
     private async Task<Guid> CrearAsync(string autor, string nombre, string password, bool esAdmin, CancellationToken ct)
