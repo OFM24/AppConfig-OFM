@@ -1,6 +1,6 @@
 # AppConfig-OFM
 
-Gestor centralizado de configuración, secretos y feature flags para tus aplicaciones. ASP.NET Core 9 y MySQL 8, con panel web, SDK para .NET y CLI.
+Gestor centralizado de configuración, secretos y feature flags para tus aplicaciones. ASP.NET Core 10 y MySQL 8.4, con panel web, SDK para .NET y CLI.
 
 - **Herencia:** el entorno `base` define los valores comunes; `dev`, `staging`, `prod` y los que añadas solo guardan lo que cambia.
 - **Versiones inmutables:** cada publicación es una versión nueva con autor, fecha y comentario. Volver atrás publica otra versión con el contenido antiguo.
@@ -116,7 +116,6 @@ Los permisos son por entorno, y `base` es uno más: quien lo edita afecta a todo
 - **Clave maestra:** también se puede montar como fichero en `/run/secrets/AppConfig__ClaveMaestra`. Para cambiarla, pon la nueva en `AppConfig:ClaveMaestra` y la antigua en `AppConfig:ClavesAnteriores:0`. Lo ya cifrado sigue necesitando la antigua, incluido el historial.
 - **Copias de seguridad:** haz copia de MySQL y, por separado, de la clave maestra.
 - **Varias instancias:** funcionan sin nada más. Un cambio hecho en otra instancia tarda como mucho 15 segundos en llegar por SSE. El límite de inicios de sesión es por instancia.
-- **.NET 9 está fuera de soporte.** Conviene migrar a .NET 10 antes de publicar.
 
 ## Desplegar con ZeroDeployer
 

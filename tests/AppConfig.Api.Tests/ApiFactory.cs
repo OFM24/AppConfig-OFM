@@ -32,7 +32,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         var servidor = Environment.GetEnvironmentVariable("APPCONFIG_TEST_MYSQL");
         if (string.IsNullOrEmpty(servidor))
         {
-            _contenedor = new MySqlBuilder("mysql:8.0").WithUsername("root").Build();
+            _contenedor = new MySqlBuilder("mysql:8.4").WithUsername("root").Build();
             await _contenedor.StartAsync();
             servidor = _contenedor.GetConnectionString();
         }

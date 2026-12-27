@@ -50,12 +50,12 @@ if (opciones.Proxies.Count > 0)
     {
         o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
         o.ForwardLimit = null; // Recorre la cadena mientras cada salto sea un proxy conocido.
-        o.KnownNetworks.Clear();
+        o.KnownIPNetworks.Clear();
         o.KnownProxies.Clear();
         foreach (var texto in opciones.Proxies)
         {
             var red = System.Net.IPNetwork.Parse(texto.Contains('/') ? texto : $"{texto}/{(IPAddress.Parse(texto).GetAddressBytes().Length * 8)}");
-            o.KnownNetworks.Add(new(red.BaseAddress, red.PrefixLength));
+            o.KnownIPNetworks.Add(red);
         }
     });
 
