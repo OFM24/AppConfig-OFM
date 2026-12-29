@@ -10,6 +10,7 @@ let yo = null;
 let conSso = false;
 let sinPublicar = false; // Hay cambios en la tabla que se perderían al salir.
 let hashActual = location.hash;
+let ultimaPagina = null;
 
 // ---------- Utilidades ----------
 
@@ -24,6 +25,17 @@ function h(etiqueta, atributos = {}, ...hijos) {
   nodo.append(...hijos.flat(Infinity).filter(x => x !== null && x !== undefined && x !== false));
   return nodo;
 }
+
+function icono(nombre, titulo) {
+  const espacio = 'http://www.w3.org/2000/svg', svg = document.createElementNS(espacio, 'svg'), uso = document.createElementNS(espacio, 'use');
+  svg.setAttribute('class', 'icono');
+  if (titulo) { svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', titulo); } else svg.setAttribute('aria-hidden', 'true');
+  uso.setAttribute('href', 'iconos.svg#' + nombre);
+  svg.append(uso);
+  return svg;
+}
+
+const vacio = (...contenido) => h('div', { class: 'panel vacio' }, icono('vacio'), h('p', {}, contenido));
 
 class ErrorApi extends Error {
   constructor(estado, mensaje) { super(mensaje); this.estado = estado; }
@@ -90,13 +102,15 @@ function mostrarValorUnico(titulo, texto, valor) {
   dialogo({
     titulo, cerrarTexto: 'Cerrar',
     cuerpo: [h('p', { class: 'suave' }, texto), h('textarea', { readonly: true, 'aria-label': titulo, value: valor }),
-      h('div', {}, h('button', { type: 'button', onclick: accion(async () => { await navigator.clipboard.writeText(valor); avisar('Copiado.'); }) }, 'Copiar'))]
+      h('div', {}, h('button', { type: 'button', onclick: accion(async () => { await navigator.clipboard.writeText(valor); avisar('Copiado.'); }) }, icono('copiar'), 'Copiar'))]
   });
 }
 
 // ---------- Marco y navegación ----------
 
 function pintar(...contenido) {
+  const llega = ultimaPagina !== location.hash; // La entrada se anima al cambiar de página, no al refrescarla.
+  ultimaPagina = location.hash;
   const seccion = location.hash.split('/')[1] || 'proyectos';
   const enlace = (destino, texto) => h('a', { href: '#/' + destino, 'aria-current': seccion === destino && 'page' }, texto);
   raiz.replaceChildren(
@@ -104,8 +118,8 @@ function pintar(...contenido) {
       h('a', { class: 'marca', href: '#/proyectos' }, h('img', { src: 'icono.svg', alt: '' }), 'AppConfig'),
       h('nav', { 'aria-label': 'Principal' }, enlace('proyectos', 'Proyectos'), yo.esAdmin && enlace('usuarios', 'Usuarios'), yo.esAdmin && enlace('auditoria', 'Auditoría')),
       h('a', { href: '#/cuenta', 'aria-current': seccion === 'cuenta' && 'page' }, yo.nombre),
-      h('button', { class: 'enlace', onclick: accion(salir) }, 'Salir')),
-    h('main', {}, avisos(), contenido));
+      h('button', { class: 'enlace', onclick: accion(salir) }, icono('salir'), 'Salir')),
+    h('main', { class: llega && 'entra' }, avisos(), contenido));
 }
 
 let pendiente = { keys: [], propuestas: [] };
@@ -141,7 +155,7 @@ async function navegar() {
     else if (seccion === 'proyectos' && partes[0]) await paginaProyecto(...partes);
     else await paginaProyectos();
   } catch (error) {
-    if (yo) pintar(h('div', { class: 'panel vacio' }, error.message));
+    if (yo) pintar(vacio(error.message));
   }
 }
 
@@ -235,8 +249,7 @@ async function entrar(respuesta) {
 
 function pintarCodigo() {
   const error = h('p', { class: 'error', role: 'alert' });
-  raiz.replaceChildren(h('div', { class: 'acceso' }, h('form', {
-    class: 'panel',
+  raiz.replaceChildren(h('div', { class: 'acceso' }, h('div', {}, h('h1', {}, 'Segundo factor'), h('p', { class: 'lema' }, 'Escribe el código de tu aplicación de autenticación, o uno de recuperación.')), h('form', {
     onsubmit: async evento => {
       evento.preventDefault();
       const boton = evento.target.querySelector('button');
@@ -245,7 +258,7 @@ function pintarCodigo() {
       catch (e) { error.textContent = e.message; }
       finally { boton.disabled = false; }
     }
-  }, h('h1', {}, 'Segundo factor'), campoCodigo('Código de tu aplicación, o uno de recuperación'), error,
+  }, campoCodigo('Código'), error,
     h('button', { class: 'principal' }, 'Continuar'), h('button', { type: 'button', class: 'enlace', onclick: () => pintarAcceso() }, 'Volver'))));
   raiz.querySelector('input').focus();
 }
@@ -253,8 +266,7 @@ function pintarCodigo() {
 function pintarAcceso(mensaje = '') {
   document.querySelectorAll('dialog').forEach(d => d.close());
   const error = h('p', { class: 'error', role: 'alert' }, mensaje);
-  raiz.replaceChildren(h('div', { class: 'acceso' }, h('form', {
-    class: 'panel',
+  raiz.replaceChildren(h('div', { class: 'acceso' }, h('div', {}, h('h1', {}, 'AppConfig'), h('p', { class: 'lema' }, 'La configuración de tus aplicaciones, en un solo sitio.')), h('form', {
     onsubmit: async evento => {
       evento.preventDefault();
       const boton = evento.target.querySelector('button');
@@ -264,8 +276,7 @@ function pintarAcceso(mensaje = '') {
       catch (e) { error.textContent = e.message; }
       finally { boton.disabled = false; }
     }
-  }, h('h1', {}, 'AppConfig'),
-    campo('Usuario', h('input', { name: 'usuario', required: true, autocomplete: 'username', autofocus: true })),
+  }, campo('Usuario', h('input', { name: 'usuario', required: true, autocomplete: 'username', autofocus: true })),
     campo('Contraseña', h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password' })),
     error, h('button', { class: 'principal' }, 'Entrar'), conSso && h('a', { class: 'boton', href: '/api/sso/entrar' }, 'Entrar con el SSO'))));
 }
@@ -275,9 +286,9 @@ function pintarAcceso(mensaje = '') {
 async function paginaProyectos() {
   const proyectos = await api('GET', '/proyectos');
   pintar(
-    h('div', { class: 'fila' }, h('h1', { class: 'crece' }, 'Proyectos'), yo.esAdmin && h('button', { class: 'principal', onclick: nuevoProyecto }, 'Nuevo proyecto')),
+    h('div', { class: 'fila' }, h('h1', { class: 'crece titular' }, 'Proyectos'), yo.esAdmin && h('button', { class: 'principal', onclick: nuevoProyecto }, 'Nuevo proyecto')),
     proyectos.length === 0
-      ? h('div', { class: 'panel vacio' }, yo.esAdmin ? 'Aún no hay proyectos. Crea el primero para empezar.' : 'No tienes acceso a ningún proyecto. Pídeselo a un administrador.')
+      ? vacio(yo.esAdmin ? 'Aún no hay proyectos. Crea el primero para empezar.' : 'No tienes acceso a ningún proyecto. Pídeselo a un administrador.')
       : h('div', { class: 'proyectos' }, proyectos.map(p => h('a', { class: 'panel', href: '#' + ruta('proyectos', p.clave) },
         h('div', {}, h('h2', {}, p.nombre), h('span', { class: 'mono suave' }, p.clave)),
         h('div', { class: 'fila' }, p.entornos.map(e => h('span', { class: 'etiqueta' }, e.nombre)))))));
@@ -311,7 +322,7 @@ async function paginaProyecto(clave, nombreEntorno, vista = 'valores') {
       yo.esAdmin && h('button', { onclick: () => nuevoEntorno(clave) }, 'Añadir entorno'),
       yo.esAdmin && h('button', { class: 'peligro', onclick: () => borrarProyecto(clave) }, 'Borrar proyecto')),
     h('nav', { class: 'pestanas', 'aria-label': 'Entornos' }, proyecto.entornos.map(e =>
-      h('a', { href: destino(e.nombre, vista), 'aria-current': e === entorno && 'page', title: e.protegido && 'Otra persona aprueba los cambios' }, e.nombre, e.protegido && ' 🔒'))),
+      h('a', { href: destino(e.nombre, vista), 'aria-current': e === entorno && 'page', title: e.protegido && 'Otra persona aprueba los cambios' }, e.nombre, e.protegido && [' ', icono('candado', 'Protegido')]))),
     h('nav', { class: 'fila pequeno', 'aria-label': 'Vistas' }, pestana('valores', 'Valores'), pestana('historial', 'Historial'), pestana('propuestas', 'Propuestas'), proyecto.entornos.length > 1 && pestana('comparar', 'Comparar'),
       yo.esAdmin && pestana('keys', 'API keys'), yo.esAdmin && pestana('reglas', 'Reglas del proyecto'),
       h('span', { class: 'suave' }, entorno.esBase ? 'Los demás entornos heredan estos valores.' : 'Hereda de base lo que no defina aquí.')),
@@ -461,7 +472,7 @@ async function vistaValores(base, entorno) {
   function refrescar() {
     const visibles = filas();
     cuerpo.replaceChildren(visibles.length === 0
-      ? h('div', { class: 'panel vacio' }, buscador.value ? 'Ninguna clave coincide.' : editable ? 'Aún no hay claves. Añade la primera.' : 'Aún no hay claves.')
+      ? vacio(buscador.value ? 'Ninguna clave coincide.' : editable ? 'Aún no hay claves. Añade la primera.' : 'Aún no hay claves.')
       : tabla(['Clave', 'Tipo', 'Valor', 'Origen', ''], visibles.map(fila)));
     version.textContent = actual.version === 0 ? 'Sin publicar' : `Versión ${actual.version}`;
     sinPublicar = pendientes.size > 0;
@@ -528,7 +539,7 @@ async function vistaPropuestas(base, entorno, proyecto) {
   return [
     h('div', { class: 'fila' }, h('p', { class: 'crece suave' }, entorno.protegido ? 'Los cambios de este entorno los aprueba otra persona antes de publicarse.' : 'Este entorno se publica sin aprobación.'),
       yo.esAdmin && h('button', { onclick: proteger }, entorno.protegido ? 'Dejar de exigir aprobación' : 'Exigir aprobación')),
-    propuestas.length === 0 ? h('div', { class: 'panel vacio' }, 'No hay propuestas.') : h('div', { class: 'panel' }, propuestas.map(p => h('div', { class: 'relleno bloque' },
+    propuestas.length === 0 ? vacio('No hay propuestas.') : h('div', { class: 'panel' }, propuestas.map(p => h('div', { class: 'relleno bloque' },
       h('div', { class: 'fila' }, h('span', { class: p.estado === 'Pendiente' ? 'etiqueta fuerte' : 'etiqueta' }, p.estado),
         h('div', { class: 'crece' }, p.comentario ?? h('span', { class: 'suave' }, 'Sin comentario'),
           h('div', { class: 'suave pequeno' }, `${p.autor} · ${fecha(p.fecha)}`, p.revisor && ` · ${p.estado} por ${p.revisor}, ${fecha(p.fechaRevision)}`)),
@@ -550,7 +561,7 @@ async function vistaComparar(base, entorno, proyecto) {
   async function cargar() {
     const de = selector.value;
     const { versionDestino, diferencias: lista } = await api('GET', `${ruta('proyectos', proyecto.clave)}/comparar?de=${encodeURIComponent(de)}&a=${encodeURIComponent(entorno.nombre)}`);
-    if (lista.length === 0) return zona.replaceChildren(h('div', { class: 'panel vacio' }, 'Las aplicaciones reciben lo mismo en los dos entornos.'));
+    if (lista.length === 0) return zona.replaceChildren(vacio('Las aplicaciones reciben lo mismo en los dos entornos.'));
     const editable = entorno.nivel === 'Editor';
     const casillas = lista.map(d => h('input', { type: 'checkbox', 'aria-label': 'Copiar ' + d.clave, disabled: !d.copiable, onchange: () => { boton.disabled = !casillas.some(c => c.checked); } }));
     const boton = h('button', { class: 'principal', disabled: true, onclick: copiar }, `Copiar a ${entorno.nombre}`);
@@ -598,7 +609,7 @@ async function vistaReglas(_base, _entorno, proyecto) {
   });
   return [h('div', { class: 'fila' }, h('p', { class: 'crece suave' }, 'Se comprueban al publicar en cualquier entorno del proyecto.'), h('button', { class: 'principal', onclick: () => editar(null) }, 'Nueva regla')),
     actual.problemas.length > 0 && h('div', { class: 'panel aviso' }, h('strong', {}, 'Ahora mismo no se cumple:'), h('ul', {}, actual.problemas.map(p => h('li', {}, h('strong', {}, p.entorno), ': ', p.mensaje)))),
-    actual.reglas.length === 0 ? h('div', { class: 'panel vacio' }, 'Este proyecto no tiene reglas.') : tabla(['Clave', 'Debe cumplir', ''], actual.reglas.map(r => h('tr', {},
+    actual.reglas.length === 0 ? vacio('Este proyecto no tiene reglas.') : tabla(['Clave', 'Debe cumplir', ''], actual.reglas.map(r => h('tr', {},
       h('td', { class: 'mono' }, r.clave), h('td', {}, describir(r)), h('td', { class: 'acciones' }, h('button', { class: 'enlace', onclick: () => editar(r) }, 'Editar'),
         h('button', { class: 'enlace peligro', onclick: accion(() => guardar(actual.reglas.filter(x => x !== r))) }, 'Quitar')))))];
 }
@@ -607,7 +618,7 @@ async function vistaReglas(_base, _entorno, proyecto) {
 
 async function vistaHistorial(base, entorno) {
   let versiones = await api('GET', base + '/versiones');
-  if (versiones.length === 0) return h('div', { class: 'panel vacio' }, 'Todavía no se ha publicado nada en este entorno.');
+  if (versiones.length === 0) return vacio('Todavía no se ha publicado nada en este entorno.');
   const vigente = versiones[0].numero;
   const lista = h('div', { class: 'panel' });
   const mas = h('button', { onclick: accion(async () => agregar(await api('GET', `${base}/versiones?anterioresA=${versiones.at(-1).numero}`))) }, 'Ver anteriores');
@@ -689,7 +700,7 @@ async function vistaKeys(base, entorno) {
     enviar: async () => { await api('DELETE', `${base}/keys/${k.id}`); await navegar(); }
   });
   return [h('div', { class: 'fila' }, h('p', { class: 'crece suave' }, 'Credenciales para las aplicaciones. Cada una sirve para un solo entorno.'), h('button', { class: 'principal', onclick: crear }, 'Nueva API key')),
-    keys.length === 0 ? h('div', { class: 'panel vacio' }, 'Este entorno no tiene API keys.')
+    keys.length === 0 ? vacio('Este entorno no tiene API keys.')
       : tabla(['Nombre', 'Empieza por', 'Permite', 'Estado', 'Creada', 'Caduca', 'Último uso', ''], keys.map(k => h('tr', {},
         h('td', {}, k.nombre), h('td', { class: 'mono' }, k.pista + '…'), h('td', {}, ALCANCES[k.alcance], k.limite && h('div', { class: 'mono suave' }, k.limite)),
         h('td', {}, h('span', { class: estado(k) === 'Activa' ? 'etiqueta fuerte' : 'etiqueta' }, estado(k))),
