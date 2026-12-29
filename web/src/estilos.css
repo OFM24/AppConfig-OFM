@@ -28,6 +28,9 @@ fieldset { display: grid; gap: .8rem; margin: 0; padding: 1rem 1.25rem; box-shad
 @media (max-width: 767px) {
   .proyectos a:nth-child(n) { grid-column: 1 / -1; min-height: 8rem; }
   /* El menú es corto y el comentario necesita sitio: ni se apretan ni se deslizan como en el estilo común. */
+  .cabecera { position: static; } main > .fila:first-of-type { flex-wrap: nowrap; } main > .fila:first-of-type > .crece { flex: 1 1 0; }
+  main { padding-top: 1.25rem; }
+  .en-tarjetas td:first-child > input[type=checkbox] { width: 2.75rem; height: 2.75rem; }
   .cabecera nav { flex-wrap: wrap; gap: .25rem 1.5rem; } .barra .crece { flex-basis: 14rem; } .barra button { padding-inline: 1.25rem; }
 }
 }

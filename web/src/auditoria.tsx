@@ -14,7 +14,7 @@ export function Auditoria() {
   });
   return <>
     <h1>Auditoría</h1>
-    <Tabla columnas={['Fecha', 'Quién', 'Acción', 'Dónde', 'Detalle', 'IP']}>{pages.flat().map(r => <tr key={r.id}>
+    <Tabla movil="compacta" columnas={['Fecha', 'Quién', 'Acción', 'Dónde', 'Detalle', 'IP']}>{pages.flat().map(r => <tr key={r.id}>
       <td className="pequeno">{fecha(r.fecha)}</td><td>{r.autor}</td><td className="mono">{r.accion}</td><td className="mono">{r.ambito ?? '—'}</td><td>{r.detalle ?? ''}</td><td className="mono">{r.ip ?? '—'}</td></tr>)}</Tabla>
     <div>{hasNextPage && <Boton onClick={async () => { const r = await fetchNextPage(); if (r.error) throw r.error; }}>Ver anteriores</Boton>}</div>
   </>;
