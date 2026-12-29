@@ -1,4 +1,8 @@
 bin/
+node_modules/
+# Lo genera el panel: npm run build en web. La carpeta tiene que existir: sin ella, .NET no arranca en desarrollo si ya se había compilado con contenido.
+src/AppConfig.Api/wwwroot/*
+!src/AppConfig.Api/wwwroot/.gitkeep
 obj/
 .vs/
 .idea/
