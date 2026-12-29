@@ -1,4 +1,4 @@
-import { Boton, Campo, Dialogo, Icono, useDialogo } from '@ofm24/ui';
+import { Boton, Campo, Dialogo, Icono, Lista, Menu, useDialogo, useMovil } from '@ofm24/ui';
 import type { ComponentType } from 'react';
 import { Link, useParams } from 'react-router';
 import type { EntornoVisible, ProyectoVisible } from './api.gen';
@@ -18,23 +18,24 @@ export interface PropsVista { base: string; entorno: EntornoVisible; proyecto: P
 const VISTAS: Record<string, ComponentType<PropsVista>> = { valores: Valores, historial: Historial, propuestas: Propuestas, comparar: Comparar, keys: Keys, reglas: Reglas };
 
 export function Proyecto() {
-  const { clave = '', entorno: pedido, vista = 'valores' } = useParams(), { esAdmin } = useYo(), [dialogo, abrir] = useDialogo();
+  const { clave = '', entorno: pedido, vista = 'valores' } = useParams(), { esAdmin } = useYo(), [dialogo, abrir] = useDialogo(), movil = useMovil(), ir = useIr();
   const proyecto = useLeer<ProyectoVisible[]>('/proyectos').find(p => p.clave === clave);
   if (!proyecto) throw new Error('El proyecto no existe o no tienes acceso.');
   const entorno = proyecto.entornos.find(e => e.nombre === pedido) ?? proyecto.entornos[0]!, Vista = VISTAS[vista] ?? Valores;
-  const pestana = (v: string, texto: string) => <Link to={ruta('proyectos', clave, entorno.nombre, v)} aria-current={v === vista ? 'page' : undefined}>{texto}</Link>;
+  const vistas = [['valores', 'Valores'], ['historial', 'Historial'], ['propuestas', 'Propuestas'], ...(proyecto.entornos.length > 1 ? [['comparar', 'Comparar']] : []), ...(esAdmin ? [['keys', 'API keys'], ['reglas', 'Reglas del proyecto']] : [])] as [string, string][];
+  const destino = (v: string) => ruta('proyectos', clave, entorno.nombre, v), herencia = <span className="suave">{entorno.esBase ? 'Los demás entornos heredan estos valores.' : 'Hereda de base lo que no defina aquí.'}</span>;
+  const anadirEntorno = () => abrir(<NuevoEntorno clave={clave} />), borrar = () => abrir(<BorrarProyecto clave={clave} />);
   return <>
     <div className="fila">
       <div className="crece"><h1>{proyecto.nombre}</h1><span className="mono suave">{clave}</span></div>
-      {esAdmin && <><Boton onClick={() => abrir(<NuevoEntorno clave={clave} />)}>Añadir entorno</Boton><Boton variante="peligro" onClick={() => abrir(<BorrarProyecto clave={clave} />)}>Borrar proyecto</Boton></>}
+      {esAdmin && (movil ? <Menu etiqueta="Más acciones del proyecto" opciones={[{ texto: 'Añadir entorno', icono: 'mas', alPulsar: anadirEntorno }, { texto: 'Borrar proyecto', icono: 'borrar', peligro: true, alPulsar: borrar }]} />
+        : <><Boton onClick={anadirEntorno}>Añadir entorno</Boton><Boton variante="peligro" onClick={borrar}>Borrar proyecto</Boton></>)}
     </div>
     <nav className="pestanas" aria-label="Entornos">{proyecto.entornos.map(e => <Link key={e.nombre} to={ruta('proyectos', clave, e.nombre, vista)} aria-current={e === entorno ? 'page' : undefined} title={e.protegido ? 'Otra persona aprueba los cambios' : undefined}>
       {e.nombre}{e.protegido && <> <Icono nombre="candado" titulo="Protegido" /></>}</Link>)}</nav>
-    <nav className="fila pequeno" aria-label="Vistas">
-      {pestana('valores', 'Valores')}{pestana('historial', 'Historial')}{pestana('propuestas', 'Propuestas')}{proyecto.entornos.length > 1 && pestana('comparar', 'Comparar')}
-      {esAdmin && pestana('keys', 'API keys')}{esAdmin && pestana('reglas', 'Reglas del proyecto')}
-      <span className="suave">{entorno.esBase ? 'Los demás entornos heredan estos valores.' : 'Hereda de base lo que no defina aquí.'}</span>
-    </nav>
+    {/* En el móvil las seis pestañas ocuparían dos líneas: van en un desplegable. */}
+    {movil ? <div className="bloque"><Campo texto="Ver"><Lista value={vistas.some(([v]) => v === vista) ? vista : 'valores'} opciones={vistas} onChange={e => ir(destino(e.target.value))} /></Campo><p className="pequeno">{herencia}</p></div>
+      : <nav className="fila pequeno" aria-label="Vistas">{vistas.map(([v, texto]) => <Link key={v} to={destino(v)} aria-current={v === vista ? 'page' : undefined}>{texto}</Link>)}{herencia}</nav>}
     <Vista base={ruta('proyectos', clave, 'entornos', entorno.nombre)} entorno={entorno} proyecto={proyecto} />
     {dialogo}
   </>;
