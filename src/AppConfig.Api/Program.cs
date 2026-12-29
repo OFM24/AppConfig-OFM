@@ -75,6 +75,7 @@ if (opciones.Proxies.Count > 0)
         }
     });
 
+servicios.AddContrato();
 servicios.AddProblemDetails();
 servicios.ConfigureHttpJsonOptions(o =>
 {
@@ -118,6 +119,7 @@ app.MapGestion();
 app.MapConsumo();
 app.MapOfrep();
 app.MapSso(conSso);
+if (app.Environment.IsDevelopment()) app.MapOpenApi("/contrato.json");
 app.MapHealthChecks("/health");
 app.MapHealthChecks("/health/live", new() { Predicate = _ => false }); // El proceso responde, sin mirar la BD.
 app.Run();

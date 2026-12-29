@@ -27,6 +27,14 @@ $env:APPCONFIG_ADMIN_USER = "admin"
 $env:APPCONFIG_ADMIN_PASSWORD = "<mínimo 12 caracteres>"
 ```
 
+El panel está en `web` (React, TypeScript y Vite, con los componentes de [UI-OFM](https://github.com/OFM24/UI-OFM) incluidos en `web/vendor`). `docker compose` lo compila solo; para desarrollarlo, con la API en marcha:
+
+```bash
+cd web && npm ci
+API=http://localhost:5000 npm run dev   # La dirección que muestre «dotnet run»; sin API, http://localhost:8080
+npm run build                           # O déjalo compilado para que lo sirva la propia API
+```
+
 ## Consumir la configuración
 
 Crea una API key en el panel (proyecto → entorno → API keys). Cada una sirve para un único entorno:
@@ -115,7 +123,8 @@ Hexagonal con DDD: las dependencias van siempre hacia el dominio.
 | `AppConfig.Domain` | Agregados (`Proyecto`, `Configuracion`, `Propuesta`, `ReglasProyecto`, `Usuario`, `ApiKey`), herencia, referencias, segmentación de flags, puertos de persistencia | Nada |
 | `AppConfig.Application` | Casos de uso, autorización y puertos de cifrado, contraseñas y avisos | `Domain` |
 | `AppConfig.MySql` | Adaptador de persistencia: EF Core y scripts SQL | `Domain` |
-| `AppConfig.Api` | Entrada web, panel (`wwwroot`) y `Adaptadores` de cifrado, contraseñas y avisos | Todos los anteriores |
+| `AppConfig.Api` | Entrada web y `Adaptadores` de cifrado, contraseñas y avisos. Sirve el panel compilado | Todos los anteriores |
+| `web` | Panel en React; solo conoce la API de gestión | — |
 | `AppConfig.Sdk`, `AppConfig.Cli` | Clientes; solo conocen la API HTTP | — |
 
 Unos tests fallan si el dominio o los casos de uso pasan a depender de la base de datos o de la web.
@@ -224,3 +233,7 @@ SSO-OFM lee sus ajustes de aquí. Su README indica qué valores publicar.
 ## Tests
 
 `dotnet test tests/AppConfig.Tests` no necesita nada más. `tests/AppConfig.Api.Tests` usa Docker; para usar otro servidor, define `APPCONFIG_TEST_MYSQL` con una cadena de conexión sin base de datos.
+
+Los del panel, en `web`: `npm run tipos`, `npm run lint` y `npm test`.
+
+El panel toma sus tipos del contrato de la API. Si cambias la API, un test avisa: ejecútalo con `ACTUALIZAR_CONTRATO=1` y después `npm run tipos-api` en `web`.

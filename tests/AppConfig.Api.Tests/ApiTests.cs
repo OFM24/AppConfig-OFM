@@ -232,8 +232,12 @@ public class ApiTests(ApiFactory api)
     [Fact]
     public async Task El_panel_y_el_estado_responden()
     {
-        var http = api.CreateClient();
-        Assert.Contains("app.js", await http.GetStringAsync("/"));
+        // El panel lo genera «npm run build»: aquí basta con saber que se sirve lo que haya en wwwroot.
+        var web = Directory.CreateTempSubdirectory("appconfig-web-").FullName;
+        await File.WriteAllTextAsync(Path.Combine(web, "index.html"), "<title>AppConfig</title>");
+        await using var servidor = api.Otro(new() { ["webroot"] = web }, mismaBase: true);
+        using var http = servidor.CreateClient();
+        Assert.Contains("<title>AppConfig</title>", await http.GetStringAsync("/"));
         Assert.Equal("Healthy", await http.GetStringAsync("/health"));
         Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync("/api/proyectos")).StatusCode);
     }

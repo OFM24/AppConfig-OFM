@@ -13,14 +13,14 @@ public sealed record VersionVisible(int Numero, string Autor, string? Comentario
 /// <summary>Cambio pedido por el usuario, con los secretos aún en claro.</summary>
 /// <param name="Quitar">Deja de definirla aquí: si la base la tiene, se hereda.</param>
 /// <param name="Excluir">No recibir la que hay en la base.</param>
-public sealed record CambioPedido(string Clave, TipoEntrada Tipo = default, string? Valor = null, bool Quitar = false, bool Excluir = false)
+public sealed record CambioPedido(string Clave, TipoEntrada? Tipo = null, string? Valor = null, bool Quitar = false, bool Excluir = false)
 {
     /// <summary>Cifra los secretos para ese entorno.</summary>
     internal static IReadOnlyList<Cambio> Preparar(IReadOnlyCollection<CambioPedido> pedidos, Guid entornoId, Puertos.ICifrador cifrador)
     {
         if (pedidos.Any(p => p is null)) throw new DominioException("La lista de cambios contiene elementos vacíos.");
         return pedidos.Select(p => p.Quitar ? Cambio.Quitar(p.Clave) : p.Excluir ? Cambio.Excluir(p.Clave)
-            : Cambio.Definir(Entrada.Crear(p.Clave, p.Tipo, p.Valor, (clave, valor) => cifrador.Cifrar(valor, entornoId, clave)))).ToList();
+            : Cambio.Definir(Entrada.Crear(p.Clave, p.Tipo ?? default, p.Valor, (clave, valor) => cifrador.Cifrar(valor, entornoId, clave)))).ToList();
     }
 
     public override string ToString() => $"{Clave} ({Tipo})"; // Sin el valor: puede ser un secreto.

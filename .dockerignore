@@ -1,5 +1,7 @@
 **/bin
 **/obj
+**/node_modules
+src/AppConfig.Api/wwwroot
 .git
 .vs
 .env

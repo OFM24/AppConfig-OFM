@@ -11,6 +11,8 @@ public static class GestionEndpoints
 {
     public const string LimiteLogin = "login";
 
+    public sealed record SesionVisible(string Nombre, bool EsAdmin, bool SegundoFactor, bool Sso, bool ConPassword);
+    public sealed record KeyVisible(Guid Id, string Nombre, string Pista, Alcance Alcance, string? Limite, string Autor, DateTime FechaCreado, DateTime? Expira, DateTime? RevocadaEn, DateTime? UltimoUso);
     private record Codigo(string Valor);
     private record Proteccion(bool Protegido);
     private record CambioReglas(int VersionEsperada, List<Regla> Reglas);
@@ -75,7 +77,7 @@ public static class GestionEndpoints
     {
         if (acceso is null) return Results.Problem(error, statusCode: StatusCodes.Status401Unauthorized);
         Galletas.Poner(http, acceso);
-        return Results.Ok(acceso.Pendiente ? new { CodigoPendiente = true } : Ver(acceso.Usuario));
+        return Results.Ok(acceso.Pendiente ? new { CodigoPendiente = true } : (object)Ver(acceso.Usuario));
     }
 
     private static void MapCuenta(RouteGroupBuilder grupo)
@@ -195,6 +197,6 @@ public static class GestionEndpoints
         });
     }
 
-    private static object Ver(Usuario u) => new { u.Nombre, u.EsAdmin, SegundoFactor = u.TieneSegundoFactor, Sso = u.SsoId is not null, ConPassword = u.PasswordHash.Length > 0 };
-    private static object Ver(ApiKey k) => new { k.Id, k.Nombre, k.Pista, k.Alcance, k.Limite, k.Autor, k.FechaCreado, k.Expira, k.RevocadaEn, k.UltimoUso }; // Sin el hash.
+    private static SesionVisible Ver(Usuario u) => new(u.Nombre, u.EsAdmin, u.TieneSegundoFactor, u.SsoId is not null, u.PasswordHash.Length > 0);
+    private static KeyVisible Ver(ApiKey k) => new(k.Id, k.Nombre, k.Pista, k.Alcance, k.Limite, k.Autor, k.FechaCreado, k.Expira, k.RevocadaEn, k.UltimoUso); // Sin el hash.
 }
