@@ -74,14 +74,19 @@ public class ConsumirConfiguracion(IApiKeyRepository keys, IProyectoRepository p
     /// <summary>Un flag con segmentos, para quien solo entiende sí o no: activo únicamente si lo está para todos.</summary>
     public static bool ParaTodos(ValorResuelto flag) => Evaluar(flag.Clave, flag.Valor, null, new Dictionary<string, string>())?.Valor ?? false;
 
-    private static ResultadoFlag? Evaluar(string clave, string valor, string? usuario, IReadOnlyDictionary<string, string> atributos) =>
-        Segmentacion.Leer(valor) is { } segmentacion ? segmentacion.Evaluar(clave, usuario, atributos) : valor == "true" ? new(true, MotivoFlag.Fijo) : new(false, MotivoFlag.Desactivado);
+    private static ResultadoFlag? Evaluar(string clave, string valor, string? usuario, IReadOnlyDictionary<string, string> atributos)
+    {
+        if (Segmentacion.Leer(valor) is { } segmentacion) return segmentacion.Evaluar(clave, usuario, atributos);
+        return valor == "true" ? new(true, MotivoFlag.Fijo) : new(false, MotivoFlag.Desactivado);
+    }
 
     private async Task<(ConfiguracionResuelta, int VersionBase, int Version)> ResolverAsync(Guid entornoId, CancellationToken ct)
     {
         var (proyecto, configuracionBase, propia, etiqueta) = await CargarAsync(entornoId, ct);
-        var valores = Resolucion.Resolver(configuracionBase, propia, cifrador).Valores.OrderBy(v => v.Key, Entrada.Comparador).Select(v => new ValorResuelto(v.Key, v.Value.Tipo, v.Value.Valor!)).ToList();
-        return (new(proyecto.Clave, proyecto.Entornos.Single(e => e.Id == entornoId).Nombre, etiqueta, valores), configuracionBase.Version, (propia ?? configuracionBase).Version);
+        var valores = Resolucion.Resolver(configuracionBase, propia, cifrador).Valores
+            .OrderBy(v => v.Key, Entrada.Comparador).Select(v => new ValorResuelto(v.Key, v.Value.Tipo, v.Value.Valor!)).ToList();
+        var nombre = proyecto.Entornos.Single(e => e.Id == entornoId).Nombre;
+        return (new(proyecto.Clave, nombre, etiqueta, valores), configuracionBase.Version, (propia ?? configuracionBase).Version);
     }
 
     private async Task<(Proyecto, Configuracion Base, Configuracion? Propia, string Etiqueta)> CargarAsync(Guid entornoId, CancellationToken ct)

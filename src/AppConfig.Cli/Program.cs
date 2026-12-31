@@ -57,8 +57,12 @@ try
 }
 catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException or System.ComponentModel.Win32Exception)
 {
-    return Fallar(ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized } ? "La API key no es válida, ha caducado o está revocada."
-        : ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Forbidden } ? "La API key no tiene permiso para esto." : ex.Message);
+    return Fallar((ex as HttpRequestException)?.StatusCode switch
+    {
+        System.Net.HttpStatusCode.Unauthorized => "La API key no es válida, ha caducado o está revocada.",
+        System.Net.HttpStatusCode.Forbidden => "La API key no tiene permiso para esto.",
+        _ => ex.Message
+    });
 }
 
 static async Task<SortedDictionary<string, string?>> LeerAsync()
@@ -70,7 +74,8 @@ static async Task<SortedDictionary<string, string?>> LeerAsync()
     try
     {
         configuracion = (await cliente.ObtenerAsync())!;
-        if (cliente.KeyExpira is { } expira && expira - DateTimeOffset.UtcNow <= TimeSpan.FromDays(30)) Console.Error.WriteLine($"Aviso: la API key caduca el {expira:yyyy-MM-dd}.");
+        if (cliente.KeyExpira is { } expira && expira - DateTimeOffset.UtcNow <= TimeSpan.FromDays(30))
+            Console.Error.WriteLine($"Aviso: la API key caduca el {expira:yyyy-MM-dd}.");
         if (!string.IsNullOrEmpty(copia))
             try { CopiaLocal.Guardar(copia, key, configuracion); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.Error.WriteLine($"Aviso: no se ha podido guardar la copia local: {ex.Message}"); }
@@ -87,8 +92,10 @@ static async Task<SortedDictionary<string, string?>> LeerAsync()
 }
 
 static (Uri Url, string Key) Conexion() =>
-    Uri.TryCreate(Environment.GetEnvironmentVariable("APPCONFIG_URL"), UriKind.Absolute, out var url) && Environment.GetEnvironmentVariable("APPCONFIG_KEY") is { Length: > 0 } key
-        ? (url, key) : throw new InvalidOperationException("Define las variables de entorno APPCONFIG_URL y APPCONFIG_KEY.");
+    Uri.TryCreate(Environment.GetEnvironmentVariable("APPCONFIG_URL"), UriKind.Absolute, out var url)
+    && Environment.GetEnvironmentVariable("APPCONFIG_KEY") is { Length: > 0 } key
+        ? (url, key)
+        : throw new InvalidOperationException("Define las variables de entorno APPCONFIG_URL y APPCONFIG_KEY.");
 
 static async Task<int> PublicarAsync(string clave, string[] resto, bool quitar = false)
 {
@@ -111,7 +118,8 @@ static async Task<int> PublicarAsync(string clave, string[] resto, bool quitar =
     var (url, key) = Conexion();
     using var cliente = new AppConfigCliente(url, key);
     var resultado = await cliente.PublicarAsync([new CambioConfiguracion(clave, tipo, valor)], comentario);
-    Console.WriteLine(resultado.Propuesta is null ? $"Versión {resultado.Version}." : "El entorno necesita aprobación: propuesta enviada.");
+    var publicada = resultado.Propuesta is null;
+    Console.WriteLine(publicada ? $"Versión {resultado.Version}." : "El entorno necesita aprobación: propuesta enviada.");
     return 0;
 }
 

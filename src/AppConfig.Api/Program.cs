@@ -91,7 +91,8 @@ app.Services.GetRequiredService<ICifrador>(); // Una clave maestra mal puesta de
 if (args.Contains(OrdenRecifrar))
 {
     await using var ambito = app.Services.CreateAsyncScope();
-    Console.WriteLine($"Recifrados {await ambito.ServiceProvider.GetRequiredService<RecifrarSecretos>().EjecutarAsync()} elementos. La base de datos ya no usa las claves anteriores; las copias de seguridad antiguas, sí.");
+    var recifrados = await ambito.ServiceProvider.GetRequiredService<RecifrarSecretos>().EjecutarAsync();
+    Console.WriteLine($"Recifrados {recifrados} elementos. La base de datos ya no usa las claves anteriores; las copias de seguridad antiguas, sí.");
     return;
 }
 await InicializarAsync(app);

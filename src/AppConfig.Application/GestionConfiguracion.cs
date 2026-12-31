@@ -16,11 +16,17 @@ public sealed record VersionVisible(int Numero, string Autor, string? Comentario
 public sealed record CambioPedido(string Clave, TipoEntrada? Tipo = null, string? Valor = null, bool Quitar = false, bool Excluir = false)
 {
     /// <summary>Cifra los secretos para ese entorno.</summary>
-    internal static IReadOnlyList<Cambio> Preparar(IReadOnlyCollection<CambioPedido> pedidos, Guid entornoId, Puertos.ICifrador cifrador)
+    internal static IReadOnlyList<Cambio> Preparar(IReadOnlyCollection<CambioPedido> pedidos, Guid entornoId, ICifrador cifrador)
     {
         if (pedidos.Any(p => p is null)) throw new DominioException("La lista de cambios contiene elementos vacíos.");
-        return pedidos.Select(p => p.Quitar ? Cambio.Quitar(p.Clave) : p.Excluir ? Cambio.Excluir(p.Clave)
-            : Cambio.Definir(Entrada.Crear(p.Clave, p.Tipo ?? default, p.Valor, (clave, valor) => cifrador.Cifrar(valor, entornoId, clave)))).ToList();
+        return pedidos.Select(p => p.Preparar(entornoId, cifrador)).ToList();
+    }
+
+    private Cambio Preparar(Guid entornoId, ICifrador cifrador)
+    {
+        if (Quitar) return Cambio.Quitar(Clave);
+        if (Excluir) return Cambio.Excluir(Clave);
+        return Cambio.Definir(Entrada.Crear(Clave, Tipo ?? default, Valor, (clave, valor) => cifrador.Cifrar(valor, entornoId, clave)));
     }
 
     public override string ToString() => $"{Clave} ({Tipo})"; // Sin el valor: puede ser un secreto.
@@ -94,8 +100,17 @@ public class GestionConfiguracion(Acceso acceso, IConfiguracionRepository config
     private async Task<VersionConfiguracion> VersionAsync(Contexto contexto, int numero, CancellationToken ct) =>
         await configuraciones.ObtenerVersionAsync(contexto.Entorno.Id, numero, ct) ?? throw new NoEncontradoException($"La versión {numero} no existe.");
 
-    internal static DiferenciaVisible Mostrar(Diferencia d) => new(d.Clave, (d.Despues ?? d.Antes)!.Tipo,
-        d.Despues?.Tipo == TipoEntrada.Excluida ? "excluida" : d.Antes is null ? "nueva" : d.Despues is null ? "quitada" : "modificada", Mostrar(d.Antes), Mostrar(d.Despues));
+    internal static DiferenciaVisible Mostrar(Diferencia d)
+    {
+        var cambio = d switch
+        {
+            { Despues.Tipo: TipoEntrada.Excluida } => "excluida",
+            { Antes: null } => "nueva",
+            { Despues: null } => "quitada",
+            _ => "modificada"
+        };
+        return new(d.Clave, (d.Despues ?? d.Antes)!.Tipo, cambio, Mostrar(d.Antes), Mostrar(d.Despues));
+    }
 
     internal static string? Mostrar(Entrada? entrada) => entrada is null or { Tipo: TipoEntrada.Secreto or TipoEntrada.Excluida } ? null : entrada.Valor;
 }

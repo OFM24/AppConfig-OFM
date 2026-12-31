@@ -60,8 +60,13 @@ public class Lectura
 {
     private Lectura() { }
 
-    public Lectura(ApiKey key, string ambito, int versionBase, int version, string? ip, DateTime ahoraUtc) =>
-        (ApiKeyId, Nombre, Ambito, VersionBase, Version, Ip, Primera, Ultima, Veces) = (key.Id, key.Nombre, ambito, versionBase, version, ip ?? "", ahoraUtc, ahoraUtc, 1);
+    public Lectura(ApiKey key, string ambito, int versionBase, int version, string? ip, DateTime ahoraUtc)
+    {
+        (ApiKeyId, Nombre) = (key.Id, key.Nombre);
+        (Ambito, VersionBase, Version) = (ambito, versionBase, version);
+        Ip = ip ?? "";
+        (Primera, Ultima, Veces) = (ahoraUtc, ahoraUtc, 1);
+    }
 
     public Guid ApiKeyId { get; private set; }
     public string Nombre { get; private set; } = null!;

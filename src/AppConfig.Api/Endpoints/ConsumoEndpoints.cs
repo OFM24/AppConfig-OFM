@@ -88,7 +88,12 @@ public static class ConsumoEndpoints
         catch (NoEncontradoException) { } // Han borrado el proyecto.
     }
 
-    private static JsonObject Objeto(IEnumerable<ValorResuelto> valores) => new(valores.Select(v => KeyValuePair.Create(v.Clave,
-        v.Tipo is TipoEntrada.Texto or TipoEntrada.Secreto ? JsonValue.Create(v.Valor)
-            : v.Tipo == TipoEntrada.Flag ? JsonValue.Create(ConsumirConfiguracion.ParaTodos(v)) : JsonNode.Parse(v.Valor))));
+    private static JsonObject Objeto(IEnumerable<ValorResuelto> valores) => new(valores.Select(v => KeyValuePair.Create(v.Clave, Valor(v))));
+
+    private static JsonNode? Valor(ValorResuelto v) => v.Tipo switch
+    {
+        TipoEntrada.Texto or TipoEntrada.Secreto => JsonValue.Create(v.Valor),
+        TipoEntrada.Flag => JsonValue.Create(ConsumirConfiguracion.ParaTodos(v)),
+        _ => JsonNode.Parse(v.Valor)
+    };
 }

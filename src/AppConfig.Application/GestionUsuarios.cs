@@ -22,10 +22,17 @@ public class GestionUsuarios(
     public async Task<IReadOnlyList<UsuarioVisible>> ListarAsync(Guid actor, CancellationToken ct = default)
     {
         await acceso.AdministradorAsync(actor, ct);
-        var entornos = (await proyectos.ListarAsync(ct)).SelectMany(p => p.Entornos.Select(e => (p.Clave, Entorno: e))).ToDictionary(x => x.Entorno.Id);
-        return (await usuarios.ListarAsync(ct)).Select(u => new UsuarioVisible(u.Id, u.Nombre, u.EsAdmin, u.Activo, u.TieneSegundoFactor, u.SsoId is not null,
-            u.Permisos.Where(p => entornos.ContainsKey(p.EntornoId)).Select(p => (entornos[p.EntornoId].Clave, entornos[p.EntornoId].Entorno, p.Nivel))
-                .OrderBy(p => p.Clave).ThenBy(p => p.Entorno.Orden).Select(p => new PermisoVisible(p.Clave, p.Entorno.Nombre, p.Nivel)).ToList())).ToList();
+        var entornos = (await proyectos.ListarAsync(ct)).SelectMany(p => p.Entornos.Select(e => (Proyecto: p.Clave, Entorno: e)))
+            .OrderBy(x => x.Proyecto).ThenBy(x => x.Entorno.Orden).ToList();
+        return (await usuarios.ListarAsync(ct)).Select(Ver).ToList();
+
+        UsuarioVisible Ver(Usuario u)
+        {
+            var niveles = u.Permisos.ToDictionary(p => p.EntornoId, p => p.Nivel);
+            var permisos = entornos.Where(x => niveles.ContainsKey(x.Entorno.Id))
+                .Select(x => new PermisoVisible(x.Proyecto, x.Entorno.Nombre, niveles[x.Entorno.Id])).ToList();
+            return new(u.Id, u.Nombre, u.EsAdmin, u.Activo, u.TieneSegundoFactor, u.SsoId is not null, permisos);
+        }
     }
 
     public async Task<Guid> CrearAsync(Guid actor, string nombre, string password, bool esAdmin, CancellationToken ct = default) =>
@@ -48,10 +55,11 @@ public class GestionUsuarios(
         if (actor == id && !(esAdmin && activo)) throw new DominioException("No puedes desactivarte ni quitarte el rol de administrador.");
         var usuario = await ObtenerAsync(id, ct);
         usuario.CambiarEstado(esAdmin, activo);
-        if (!string.IsNullOrEmpty(passwordNueva)) CambiarPassword(usuario, passwordNueva);
-        auditoria.Agregar(new(admin.Nombre, "usuario.modificado", null,
-            $"{usuario.Nombre}: admin={(esAdmin ? "sí" : "no")}, activo={(activo ? "sí" : "no")}{(string.IsNullOrEmpty(passwordNueva) ? "" : ", contraseña nueva")}", reloj.Ahora()));
-        if (!activo || !string.IsNullOrEmpty(passwordNueva)) CerrarTodo(id);
+        var cambiaPassword = !string.IsNullOrEmpty(passwordNueva);
+        if (cambiaPassword) CambiarPassword(usuario, passwordNueva!);
+        var detalle = $"{usuario.Nombre}: admin={SiNo(esAdmin)}, activo={SiNo(activo)}{(cambiaPassword ? ", contraseña nueva" : "")}";
+        auditoria.Agregar(new(admin.Nombre, "usuario.modificado", null, detalle, reloj.Ahora()));
+        if (!activo || cambiaPassword) CerrarTodo(id);
         await plantilla.GuardarAsync(ct);
     }
 
@@ -107,6 +115,8 @@ public class GestionUsuarios(
         await trabajo.GuardarAsync(ct);
         return usuario.Id;
     }
+
+    private static string SiNo(bool valor) => valor ? "sí" : "no";
 
     private void CambiarPassword(Usuario usuario, string nueva)
     {

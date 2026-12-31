@@ -21,7 +21,8 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
         var usuario = await usuarios.BuscarPorNombreAsync((nombre ?? "").Trim(), ct);
         password = password?.Length <= Usuario.PasswordMaximo ? password : "";
         // Sin usuario se comprueba igualmente un hash, para tardar lo mismo.
-        var correcta = hasher.Verificar(usuario is { PasswordHash.Length: > 0 } ? usuario.PasswordHash : _hashFicticio ??= hasher.Hash(Credenciales.Generar("")), password);
+        _hashFicticio ??= hasher.Hash(Credenciales.Generar(""));
+        var correcta = hasher.Verificar(usuario is { PasswordHash.Length: > 0 } ? usuario.PasswordHash : _hashFicticio, password);
         if (usuario is null)
         {
             // Sin el nombre: es fácil escribir ahí la contraseña por error.
@@ -41,8 +42,13 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
         if (!correcta || !usuario.Activo)
         {
             var bloqueados = intentos.Where(i => i.Fallar(ahora)).ToList();
-            if (bloqueados.Count > 0) auditoria.Agregar(new(usuario.Nombre, "acceso.bloqueado", null,
-                bloqueados.Any(b => b.Origen == IntentosAcceso.Conjunto) ? "Todos los navegadores desconocidos, por demasiados fallos" : "Demasiados fallos desde el mismo sitio", ahora));
+            if (bloqueados.Count > 0)
+            {
+                var motivo = bloqueados.Any(b => b.Origen == IntentosAcceso.Conjunto)
+                    ? "Todos los navegadores desconocidos, por demasiados fallos"
+                    : "Demasiados fallos desde el mismo sitio";
+                auditoria.Agregar(new(usuario.Nombre, "acceso.bloqueado", null, motivo, ahora));
+            }
             await FalloAsync(usuario.Nombre, usuario.Activo ? "Contraseña incorrecta" : "Cuenta desactivada", ct);
             return null;
         }
@@ -78,9 +84,11 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
         return await AbrirAsync(usuario, await ConocidoAsync(usuario, dispositivo, ct) is not null, "sesion.iniciada", ct);
     }
 
-    public async Task<Usuario?> ValidarAsync(string valor, CancellationToken ct = default) =>
-        await sesiones.BuscarPorHashAsync(Credenciales.Hash(valor), ct) is { } sesion && sesion.Expira > reloj.Ahora()
-        && await usuarios.ObtenerAsync(sesion.UsuarioId, ct) is { Activo: true } usuario ? usuario : null;
+    public async Task<Usuario?> ValidarAsync(string valor, CancellationToken ct = default)
+    {
+        if (await sesiones.BuscarPorHashAsync(Credenciales.Hash(valor), ct) is not { } sesion || sesion.Expira <= reloj.Ahora()) return null;
+        return await usuarios.ObtenerAsync(sesion.UsuarioId, ct) is { Activo: true } usuario ? usuario : null;
+    }
 
     public async Task CerrarAsync(string valor, CancellationToken ct = default)
     {
@@ -114,8 +122,12 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
         return new(valor, usuario, false, recordar);
     }
 
-    private async Task<Dispositivo?> ConocidoAsync(Usuario usuario, string? valor, CancellationToken ct) =>
-        !string.IsNullOrEmpty(valor) && await accesos.DispositivoAsync(Credenciales.Hash(valor), ct) is { } d && d.UsuarioId == usuario.Id && d.Expira > reloj.Ahora() ? d : null;
+    private async Task<Dispositivo?> ConocidoAsync(Usuario usuario, string? valor, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(valor)) return null;
+        var dispositivo = await accesos.DispositivoAsync(Credenciales.Hash(valor), ct);
+        return dispositivo?.UsuarioId == usuario.Id && dispositivo.Expira > reloj.Ahora() ? dispositivo : null;
+    }
 
     private async Task<IntentosAcceso> IntentosAsync(Usuario usuario, string origenIntento, CancellationToken ct)
     {
@@ -133,7 +145,8 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
 
     private async Task<string> NombreLibreAsync(string? nombre, CancellationToken ct)
     {
-        var limpio = string.Join('-', new string((nombre ?? "").ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Split('-', StringSplitOptions.RemoveEmptyEntries));
+        var letras = (nombre ?? "").ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray();
+        var limpio = string.Join('-', new string(letras).Split('-', StringSplitOptions.RemoveEmptyEntries));
         limpio = limpio.Length == 0 ? "usuario" : limpio[..Math.Min(limpio.Length, 40)].TrimEnd('-');
         var candidato = limpio;
         for (var i = 2; await usuarios.BuscarPorNombreAsync(candidato, ct) is not null; i++) candidato = $"{limpio}-{i}";

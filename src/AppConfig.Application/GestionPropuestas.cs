@@ -16,9 +16,13 @@ public class GestionPropuestas(Acceso acceso, IPropuestaRepository propuestas, I
     {
         var contexto = await acceso.EntornoAsync(actor, proyecto, entorno, Nivel.Lector, ct);
         var vigente = (await configuraciones.ObtenerAsync([contexto.Entorno.Id], ct)).Single().Entradas.ToDictionary(e => e.Clave, Entrada.Comparador);
-        return (await propuestas.ListarAsync([contexto.Entorno.Id], false, Maximo, ct)).Select(p => new PropuestaVisible(p.Id, p.Autor, p.Comentario, p.Fecha, p.Estado, p.Revisor, p.FechaRevision,
-            p.EsDe(contexto.Usuario.Nombre), p.Estado != EstadoPropuesta.Pendiente ? null
-                : p.Cambios.Select(c => GestionConfiguracion.Mostrar(new Diferencia(c.Clave, vigente.GetValueOrDefault(c.Clave), c.Entrada))).ToList())).ToList();
+        return (await propuestas.ListarAsync([contexto.Entorno.Id], false, Maximo, ct)).Select(Ver).ToList();
+
+        PropuestaVisible Ver(Propuesta p) => new(p.Id, p.Autor, p.Comentario, p.Fecha, p.Estado, p.Revisor, p.FechaRevision,
+            p.EsDe(contexto.Usuario.Nombre), p.Estado == EstadoPropuesta.Pendiente ? Diferencias(p) : null);
+
+        List<DiferenciaVisible> Diferencias(Propuesta p) =>
+            p.Cambios.Select(c => GestionConfiguracion.Mostrar(new Diferencia(c.Clave, vigente.GetValueOrDefault(c.Clave), c.Entrada))).ToList();
     }
 
     /// <summary>La publica. Devuelve el número de versión.</summary>
@@ -33,13 +37,16 @@ public class GestionPropuestas(Acceso acceso, IPropuestaRepository propuestas, I
     {
         var (contexto, propuesta) = await BuscarAsync(actor, proyecto, entorno, id, ct);
         propuesta.Rechazar(contexto.Usuario.Nombre, reloj.Ahora());
-        auditoria.Agregar(new(contexto.Usuario.Nombre, "propuesta." + propuesta.Estado.ToString().ToLowerInvariant(), contexto.Ambito, $"de {propuesta.Autor}", reloj.Ahora()));
+        var accion = "propuesta." + propuesta.Estado.ToString().ToLowerInvariant();
+        auditoria.Agregar(new(contexto.Usuario.Nombre, accion, contexto.Ambito, $"de {propuesta.Autor}", reloj.Ahora()));
         await trabajo.GuardarAsync(ct);
     }
 
     private async Task<(Contexto, Propuesta)> BuscarAsync(Guid actor, string proyecto, string entorno, Guid id, CancellationToken ct)
     {
         var contexto = await acceso.EntornoAsync(actor, proyecto, entorno, Nivel.Editor, ct);
-        return await propuestas.ObtenerAsync(id, ct) is { } propuesta && propuesta.EntornoId == contexto.Entorno.Id ? (contexto, propuesta) : throw new NoEncontradoException("La propuesta no existe.");
+        if (await propuestas.ObtenerAsync(id, ct) is not { } propuesta || propuesta.EntornoId != contexto.Entorno.Id)
+            throw new NoEncontradoException("La propuesta no existe.");
+        return (contexto, propuesta);
     }
 }

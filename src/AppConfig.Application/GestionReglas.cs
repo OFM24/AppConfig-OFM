@@ -36,8 +36,13 @@ public class GestionReglas(Acceso acceso, IReglasRepository reglas, IConfiguraci
     {
         var todas = await configuraciones.ObtenerAsync(proyecto.Entornos.Select(e => e.Id).ToArray(), ct);
         var configuracionBase = todas.Single(c => c.EntornoId == proyecto.Base.Id);
-        var problemas = proyecto.Entornos.OrderBy(e => e.Orden).SelectMany(e =>
-            publicador.ProblemasDe(actuales, configuracionBase, e.EsBase ? null : todas.Single(c => c.EntornoId == e.Id)).Select(p => new ProblemaEntorno(e.Nombre, p))).ToList();
+        var problemas = proyecto.Entornos.OrderBy(e => e.Orden).SelectMany(ProblemasDe).ToList();
         return new(actuales?.Version ?? 0, actuales?.Reglas ?? [], problemas);
+
+        IEnumerable<ProblemaEntorno> ProblemasDe(Entorno entorno)
+        {
+            var propia = entorno.EsBase ? null : todas.Single(c => c.EntornoId == entorno.Id);
+            return publicador.ProblemasDe(actuales, configuracionBase, propia).Select(p => new ProblemaEntorno(entorno.Nombre, p));
+        }
     }
 }

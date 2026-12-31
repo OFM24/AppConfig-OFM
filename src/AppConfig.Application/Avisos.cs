@@ -40,6 +40,12 @@ public class Avisos(Acceso acceso, IProyectoRepository proyectos, IApiKeyReposit
         var proximas = await keys.ProximasACaducarAsync(ahora, ahora + ApiKey.AvisoCaducidad, ct);
         if (proximas.Count == 0) return [];
         var entornos = (await proyectos.ListarAsync(ct)).SelectMany(p => p.Entornos.Select(e => (Proyecto: p.Clave, Entorno: e))).ToDictionary(x => x.Entorno.Id);
-        return proximas.Where(k => entornos.ContainsKey(k.EntornoId)).Select(k => new AvisoKey(entornos[k.EntornoId].Proyecto, entornos[k.EntornoId].Entorno.Nombre, k.Nombre, k.Expira!.Value, k.UltimoUso)).ToList();
+        return proximas.Where(k => entornos.ContainsKey(k.EntornoId)).Select(Ver).ToList();
+
+        AvisoKey Ver(ApiKey key)
+        {
+            var (proyecto, entorno) = entornos[key.EntornoId];
+            return new(proyecto, entorno.Nombre, key.Nombre, key.Expira!.Value, key.UltimoUso);
+        }
     }
 }

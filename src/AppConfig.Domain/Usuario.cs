@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+
 namespace AppConfig.Domain;
 
 public enum Nivel
@@ -53,9 +55,9 @@ public class Usuario
     {
         if (nivel is { } n && !Enum.IsDefined(n)) throw new DominioException("El nivel de permiso no existe.");
         var actual = _permisos.SingleOrDefault(p => p.EntornoId == entornoId);
-        if (nivel is null) { if (actual is not null) _permisos.Remove(actual); }
-        else if (actual is null) _permisos.Add(new Permiso(Id, entornoId, nivel.Value));
-        else actual.Cambiar(nivel.Value);
+        if (nivel is not { } nuevo) _permisos.RemoveAll(p => p == actual);
+        else if (actual is null) _permisos.Add(new Permiso(Id, entornoId, nuevo));
+        else actual.Cambiar(nuevo);
     }
 
     public void CambiarEstado(bool esAdmin, bool activo) => (EsAdmin, Activo) = (esAdmin, activo);
@@ -79,7 +81,7 @@ public class Usuario
     public IReadOnlyList<string> ActivarSegundoFactor(long paso)
     {
         if (TieneSegundoFactor || TotpCifrado is null) throw new ConflictoException("No hay ningún segundo factor pendiente de activar.");
-        var codigos = Enumerable.Range(0, CodigosRecuperacion).Select(_ => Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8))).ToList();
+        var codigos = Enumerable.Range(0, CodigosRecuperacion).Select(_ => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(8))).ToList();
         (TieneSegundoFactor, TotpUltimoPaso, Recuperacion) = (true, paso, string.Join(' ', codigos.Select(Credenciales.Hash)));
         return codigos;
     }
