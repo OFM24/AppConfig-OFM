@@ -110,6 +110,26 @@ public class PublicacionTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Copiar_a_un_entorno_protegido_no_consta_como_copiado_hasta_que_se_aprueba()
+    {
+        var admin = await api.EntrarAsync();
+        var ruta = await ProyectoAsync(admin);
+        async Task<string[]> AccionesAsync(string entorno) => [.. (await admin.LeerAsync("/api/auditoria")).AsArray()
+            .Where(r => r!["ambito"]?.GetValue<string>() == $"{ruta.Split('/')[3]}/{entorno}").Select(r => $"{r!["accion"]!.GetValue<string>()} {r["detalle"]?.GetValue<string>()}").Reverse()];
+        await (await admin.PublicarAsync(ruta + "staging", 0, ("A", "Texto", "1"), ("B", "Texto", "2"))).JsonAsync();
+        await (await admin.PostAsJsonAsync(ruta + "dev/copiar", new { de = "staging", versionEsperada = 0, claves = new[] { "A", "B" } })).JsonAsync();
+        Assert.Equal(["config.copiada v1, 2 claves de staging: Copia de staging"], await AccionesAsync("dev"));
+
+        var (ana, id) = await api.UsuarioAsync(admin);
+        foreach (var entorno in new[] { "prod", "base", "staging" }) (await ConcederAsync(admin, id, ruta, entorno, "Editor")).EnsureSuccessStatusCode();
+        await (await admin.PutAsJsonAsync(Proyecto(ruta) + "/entornos/prod/proteccion", new { protegido = true })).JsonAsync();
+        var enviada = await (await ana.PostAsJsonAsync(ruta + "prod/copiar", new { de = "staging", versionEsperada = 0, claves = new[] { "A" }, comentario = "Para la demo" })).JsonAsync();
+        Assert.Equal(["propuesta.creada 1 clave de staging: Para la demo"], (await AccionesAsync("prod")).Where(a => !a.StartsWith("permiso.") && !a.StartsWith("entorno.")));
+        (await admin.PostAsync($"{ruta}prod/propuestas/{enviada["propuesta"]!.GetValue<string>()}/aprobar", null)).EnsureSuccessStatusCode();
+        Assert.StartsWith("propuesta.aprobada v1", (await AccionesAsync("prod"))[^1]);
+    }
+
+    [Fact]
     public async Task En_un_entorno_protegido_otra_persona_aprueba_el_cambio()
     {
         var admin = await api.EntrarAsync();

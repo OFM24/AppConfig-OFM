@@ -20,8 +20,9 @@ public class Publicador(IConfiguracionRepository configuraciones, IReglasReposit
 {
     /// <param name="versionEsperada">Null: la vigente, sea cual sea.</param>
     /// <param name="cambios">Recibe la configuración vigente.</param>
+    /// <param name="detalle">Lo que se añade en la auditoría, por ejemplo de dónde vienen los cambios.</param>
     public async Task<ResultadoPublicacion> PublicarAsync(Proyecto proyecto, Entorno entorno, int? versionEsperada, Func<Configuracion, IReadOnlyList<Cambio>> cambios,
-        Autoria autoria, string? comentario, string accion = "config.publicada", CancellationToken ct = default)
+        Autoria autoria, string? comentario, string accion = "config.publicada", string detalle = "", CancellationToken ct = default)
     {
         var todas = await CargarAsync(proyecto, entorno, ct);
         var vigente = todas.Single(c => c.EntornoId == entorno.Id);
@@ -30,11 +31,11 @@ public class Publicador(IConfiguracionRepository configuraciones, IReglasReposit
         var destino = entorno.Protegido ? vigente.Copiar() : vigente; // Una propuesta solo se ensaya.
         var version = await AplicarAsync(proyecto, entorno, todas, destino, c => c.Aplicar(lista, esperada, autoria.Nombre, comentario, reloj.Ahora()), ct);
         if (version is null) return new(vigente.Version);
-        if (!entorno.Protegido) return new(await GuardarAsync(proyecto, entorno, version, accion, autoria.Nombre, "", ct));
+        if (!entorno.Protegido) return new(await GuardarAsync(proyecto, entorno, version, accion, autoria.Nombre, detalle.Length > 0 ? ", " + detalle : "", ct));
 
         var propuesta = new Propuesta(entorno.Id, vigente.Version, lista, autoria.Nombre, autoria.Responsable, comentario, reloj.Ahora());
         propuestas.Agregar(propuesta);
-        auditoria.Agregar(new(autoria.Nombre, "propuesta.creada", Ambito(proyecto, entorno), propuesta.Comentario, reloj.Ahora()));
+        auditoria.Agregar(new(autoria.Nombre, "propuesta.creada", Ambito(proyecto, entorno), detalle.Length > 0 && propuesta.Comentario is { } motivo ? $"{detalle}: {motivo}" : propuesta.Comentario, reloj.Ahora()));
         await trabajo.GuardarAsync(ct);
         return new(vigente.Version, propuesta.Id);
     }

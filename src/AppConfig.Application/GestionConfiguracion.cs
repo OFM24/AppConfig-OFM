@@ -53,7 +53,7 @@ public class GestionConfiguracion(Acceso acceso, IConfiguracionRepository config
         var contexto = await acceso.EntornoAsync(actor, proyecto, entorno, Nivel.Editor, ct);
         var destino = await VersionAsync(contexto, numero, ct);
         return await publicador.PublicarAsync(contexto.Proyecto, contexto.Entorno, versionEsperada, c => c.CambiosHasta(destino), contexto.Autoria,
-            string.IsNullOrWhiteSpace(comentario) ? $"Vuelve a la versión {numero}" : comentario, "config.revertida", ct);
+            string.IsNullOrWhiteSpace(comentario) ? $"Vuelve a la versión {numero}" : comentario, "config.revertida", ct: ct);
     }
 
     public async Task<IReadOnlyList<ResumenVersion>> HistorialAsync(Guid actor, string proyecto, string entorno, int? anterioresA, CancellationToken ct = default)
