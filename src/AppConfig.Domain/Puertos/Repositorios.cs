@@ -1,6 +1,9 @@
 namespace AppConfig.Domain.Puertos;
 
-/// <summary>Guarda juntos todos los cambios hechos a través de los repositorios.</summary>
+/// <summary>
+/// Guarda juntos, o no guarda ninguno, todos los cambios hechos a través de los repositorios. Hasta entonces no se escribe nada. Solo se
+/// salen de aquí la limpieza de lo caducado y los registros de uso, que lo dicen: se escriben al momento.
+/// </summary>
 public interface IUnidadTrabajo
 {
     /// <exception cref="ConflictoException">Otro cambio se ha adelantado o el elemento ya existe.</exception>
@@ -59,6 +62,8 @@ public interface IApiKeyRepository
     Task<IReadOnlyList<ApiKey>> ListarAsync(Guid entornoId, CancellationToken ct = default);
     /// <summary>Vigentes que caducan antes de esa fecha, en cualquier entorno.</summary>
     Task<IReadOnlyList<ApiKey>> ProximasACaducarAsync(DateTime ahoraUtc, DateTime hasta, CancellationToken ct = default);
+
+    /// <summary>Al momento.</summary>
     Task RegistrarUsoAsync(Guid id, DateTime ahoraUtc, CancellationToken ct = default);
 }
 
@@ -66,8 +71,10 @@ public interface ISesionRepository
 {
     void Agregar(Sesion sesion);
     Task<Sesion?> BuscarPorHashAsync(string hash, CancellationToken ct = default);
-    Task CerrarAsync(string hash, CancellationToken ct = default);
-    Task CerrarTodasAsync(Guid usuarioId, CancellationToken ct = default);
+    void Cerrar(string hash);
+    void CerrarTodas(Guid usuarioId);
+
+    /// <summary>Al momento.</summary>
     Task BorrarCaducadasAsync(DateTime ahoraUtc, CancellationToken ct = default);
 }
 
@@ -97,18 +104,22 @@ public interface IAccesoRepository
 {
     Task<IntentosAcceso?> IntentosAsync(Guid usuarioId, string origen, CancellationToken ct = default);
     void Agregar(IntentosAcceso intentos);
-    Task OlvidarIntentosAsync(Guid usuarioId, IReadOnlyCollection<string> origenes, CancellationToken ct = default);
+    void OlvidarIntentos(Guid usuarioId, IReadOnlyCollection<string> origenes);
     Task<Dispositivo?> DispositivoAsync(string hash, CancellationToken ct = default);
     void Agregar(Dispositivo dispositivo);
-    Task OlvidarDispositivosAsync(Guid usuarioId, CancellationToken ct = default);
+    void OlvidarDispositivos(Guid usuarioId);
+
+    /// <summary>Al momento.</summary>
     Task BorrarCaducadosAsync(DateTime ahoraUtc, CancellationToken ct = default);
 }
 
 public interface ILecturaRepository
 {
-    /// <summary>La guarda al momento. Si ya consta la misma entrega, suma una vez.</summary>
+    /// <summary>Al momento. Si ya consta la misma entrega, suma una vez.</summary>
     Task RegistrarAsync(Lectura lectura, CancellationToken ct = default);
     Task<IReadOnlyList<Lectura>> ListarAsync(string ambito, int maximo, CancellationToken ct = default);
+
+    /// <summary>Al momento.</summary>
     Task BorrarAnterioresAsync(DateTime fecha, CancellationToken ct = default);
 }
 

@@ -66,6 +66,15 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         }.Concat(_ajustes)) builder.UseSetting(clave, valor);
     }
 
+    /// <summary>Conexión directa a su base de datos, para provocar bloqueos y fallos.</summary>
+    public async Task<MySqlConnection> ConexionAsync()
+    {
+        _ = Services; // Arranca el servidor, que es quien crea las tablas.
+        var conexion = new MySqlConnection(_cadena);
+        await conexion.OpenAsync();
+        return conexion;
+    }
+
     async Task IAsyncLifetime.DisposeAsync()
     {
         await using (var ambito = Services.CreateAsyncScope()) await ambito.ServiceProvider.GetRequiredService<AppConfigDbContext>().Database.EnsureDeletedAsync();

@@ -26,16 +26,48 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
     public DbSet<Lectura> Lecturas => Set<Lectura>();
     public DbSet<RegistroAuditoria> Auditoria => Set<RegistroAuditoria>();
 
-    public void Olvidar() => ChangeTracker.Clear();
+    private readonly List<Func<CancellationToken, Task>> _alGuardar = [];
+
+    /// <summary>Deja una orden directa, como borrar sin leer antes las filas, para la transacción del próximo guardado.</summary>
+    internal void AlGuardar(Func<CancellationToken, Task> orden) => _alGuardar.Add(orden);
+
+    public void Olvidar()
+    {
+        ChangeTracker.Clear();
+        _alGuardar.Clear();
+    }
 
     public async Task GuardarAsync(CancellationToken ct = default)
     {
-        try { await SaveChangesAsync(ct); }
+        try
+        {
+            if (_alGuardar.Count == 0) await SaveChangesAsync(ct);
+            else await EnTransaccionAsync(() => EscribirAsync(ct), ct);
+        }
         catch (DbUpdateConcurrencyException ex) { throw new ConflictoException("Otra persona ha hecho un cambio a la vez. Recarga y vuelve a intentarlo.", ex); }
         catch (DbUpdateException ex) when (ex.InnerException is MySqlException { ErrorCode: MySqlErrorCode.DuplicateKeyEntry })
         {
             throw new ConflictoException("Ya existe, o se acaba de crear a la vez. Recarga y vuelve a intentarlo.", ex);
         }
+    }
+
+    /// <summary>Los cambios siguen pendientes hasta confirmar: si se corta la conexión, se repite la transacción entera.</summary>
+    private async Task EnTransaccionAsync(Func<Task> accion, CancellationToken ct)
+    {
+        await Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaccion = await Database.BeginTransactionAsync(ct);
+            await accion();
+            await transaccion.CommitAsync(ct);
+        });
+        ChangeTracker.AcceptAllChanges();
+        _alGuardar.Clear();
+    }
+
+    private async Task EscribirAsync(CancellationToken ct)
+    {
+        await SaveChangesAsync(acceptAllChangesOnSuccess: false, ct);
+        foreach (var orden in _alGuardar) await orden(ct);
     }
 
     protected override void ConfigureConventions(ModelConfigurationBuilder builder) => builder.Properties<DateTime>().HaveConversion<UtcConverter>();

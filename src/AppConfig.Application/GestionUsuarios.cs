@@ -42,8 +42,8 @@ public class GestionUsuarios(Acceso acceso, IUsuarioRepository usuarios, IProyec
         if (!string.IsNullOrEmpty(passwordNueva)) CambiarPassword(usuario, passwordNueva);
         auditoria.Agregar(new(admin.Nombre, "usuario.modificado", null,
             $"{usuario.Nombre}: admin={(esAdmin ? "sí" : "no")}, activo={(activo ? "sí" : "no")}{(string.IsNullOrEmpty(passwordNueva) ? "" : ", contraseña nueva")}", reloj.Ahora()));
+        if (!activo || !string.IsNullOrEmpty(passwordNueva)) CerrarTodo(id);
         await trabajo.GuardarAsync(ct);
-        if (!activo || !string.IsNullOrEmpty(passwordNueva)) await CerrarTodoAsync(id, ct);
     }
 
     /// <summary>Para quien ha perdido el móvil y los códigos de recuperación.</summary>
@@ -54,8 +54,8 @@ public class GestionUsuarios(Acceso acceso, IUsuarioRepository usuarios, IProyec
         var usuario = await ObtenerAsync(id, ct);
         usuario.QuitarSegundoFactor();
         auditoria.Agregar(new(admin.Nombre, "2fa.restablecido", null, usuario.Nombre, reloj.Ahora()));
+        CerrarTodo(id);
         await trabajo.GuardarAsync(ct);
-        await CerrarTodoAsync(id, ct);
     }
 
     /// <param name="nivel">Null retira el permiso.</param>
@@ -77,14 +77,15 @@ public class GestionUsuarios(Acceso acceso, IUsuarioRepository usuarios, IProyec
         if (actual.Length > Usuario.PasswordMaximo || !hasher.Verificar(usuario.PasswordHash, actual)) throw new DominioException("La contraseña actual no es correcta.");
         CambiarPassword(usuario, nueva);
         auditoria.Agregar(new(usuario.Nombre, "password.cambiada", null, null, reloj.Ahora()));
+        CerrarTodo(actor);
         await trabajo.GuardarAsync(ct);
-        await CerrarTodoAsync(actor, ct);
     }
 
-    private async Task CerrarTodoAsync(Guid id, CancellationToken ct)
+    /// <summary>Se guarda junto con el cambio que lo exige: si no se pueden cerrar, tampoco se hace el cambio.</summary>
+    private void CerrarTodo(Guid id)
     {
-        await sesiones.CerrarTodasAsync(id, ct);
-        await accesos.OlvidarDispositivosAsync(id, ct);
+        sesiones.CerrarTodas(id);
+        accesos.OlvidarDispositivos(id);
     }
 
     private async Task<Guid> CrearAsync(string autor, string nombre, string password, bool esAdmin, CancellationToken ct)

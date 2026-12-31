@@ -46,7 +46,7 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
             await FalloAsync(usuario.Nombre, usuario.Activo ? "Contraseña incorrecta" : "Cuenta desactivada", ct);
             return null;
         }
-        await accesos.OlvidarIntentosAsync(usuario.Id, [origenes[0]], ct);
+        accesos.OlvidarIntentos(usuario.Id, [origenes[0]]);
         return await ConcederAsync(usuario, conocido is not null, "sesion.iniciada", ct);
     }
 
@@ -82,17 +82,20 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
             await FalloAsync(usuario.Nombre, "Código del segundo factor incorrecto", ct);
             return null;
         }
-        var concedido = await AbrirAsync(usuario, await ConocidoAsync(usuario, dispositivo, ct) is not null, "sesion.iniciada", ct);
-        await accesos.OlvidarIntentosAsync(usuario.Id, [IntentosAcceso.SegundoFactor], ct);
-        await sesiones.CerrarAsync(sesion.Hash, ct);
-        return concedido;
+        accesos.OlvidarIntentos(usuario.Id, [IntentosAcceso.SegundoFactor]);
+        sesiones.Cerrar(sesion.Hash);
+        return await AbrirAsync(usuario, await ConocidoAsync(usuario, dispositivo, ct) is not null, "sesion.iniciada", ct);
     }
 
     public async Task<Usuario?> ValidarAsync(string valor, CancellationToken ct = default) =>
         await sesiones.BuscarPorHashAsync(Credenciales.Hash(valor), ct) is { } sesion && sesion.Expira > reloj.Ahora()
         && await usuarios.ObtenerAsync(sesion.UsuarioId, ct) is { Activo: true } usuario ? usuario : null;
 
-    public Task CerrarAsync(string valor, CancellationToken ct = default) => sesiones.CerrarAsync(Credenciales.Hash(valor), ct);
+    public async Task CerrarAsync(string valor, CancellationToken ct = default)
+    {
+        sesiones.Cerrar(Credenciales.Hash(valor));
+        await trabajo.GuardarAsync(ct);
+    }
 
     private async Task<AccesoConcedido> ConcederAsync(Usuario usuario, bool conocido, string accion, CancellationToken ct)
     {

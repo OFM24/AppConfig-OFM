@@ -66,8 +66,8 @@ public class SesionRepository(AppConfigDbContext db) : ISesionRepository
 {
     public void Agregar(Sesion sesion) => db.Sesiones.Add(sesion);
     public Task<Sesion?> BuscarPorHashAsync(string hash, CancellationToken ct = default) => db.Sesiones.AsNoTracking().SingleOrDefaultAsync(s => s.Hash == hash, ct);
-    public Task CerrarAsync(string hash, CancellationToken ct = default) => db.Sesiones.Where(s => s.Hash == hash).ExecuteDeleteAsync(ct);
-    public Task CerrarTodasAsync(Guid usuarioId, CancellationToken ct = default) => db.Sesiones.Where(s => s.UsuarioId == usuarioId).ExecuteDeleteAsync(ct);
+    public void Cerrar(string hash) => db.AlGuardar(ct => db.Sesiones.Where(s => s.Hash == hash).ExecuteDeleteAsync(ct));
+    public void CerrarTodas(Guid usuarioId) => db.AlGuardar(ct => db.Sesiones.Where(s => s.UsuarioId == usuarioId).ExecuteDeleteAsync(ct));
     public Task BorrarCaducadasAsync(DateTime ahoraUtc, CancellationToken ct = default) => db.Sesiones.Where(s => s.Expira <= ahoraUtc).ExecuteDeleteAsync(ct);
 }
 
@@ -100,15 +100,15 @@ public class AccesoRepository(AppConfigDbContext db) : IAccesoRepository
     public void Agregar(IntentosAcceso intentos) => db.Intentos.Add(intentos);
 
     /// <summary>También deja de seguirlos, para que no se vuelvan a guardar.</summary>
-    public async Task OlvidarIntentosAsync(Guid usuarioId, IReadOnlyCollection<string> origenes, CancellationToken ct = default)
+    public void OlvidarIntentos(Guid usuarioId, IReadOnlyCollection<string> origenes)
     {
         foreach (var seguido in db.ChangeTracker.Entries<IntentosAcceso>().ToList()) seguido.State = EntityState.Detached;
-        await db.Intentos.Where(i => i.UsuarioId == usuarioId && origenes.Contains(i.Origen)).ExecuteDeleteAsync(ct);
+        db.AlGuardar(ct => db.Intentos.Where(i => i.UsuarioId == usuarioId && origenes.Contains(i.Origen)).ExecuteDeleteAsync(ct));
     }
 
     public Task<Dispositivo?> DispositivoAsync(string hash, CancellationToken ct = default) => db.Dispositivos.AsNoTracking().SingleOrDefaultAsync(d => d.Hash == hash, ct);
     public void Agregar(Dispositivo dispositivo) => db.Dispositivos.Add(dispositivo);
-    public Task OlvidarDispositivosAsync(Guid usuarioId, CancellationToken ct = default) => db.Dispositivos.Where(d => d.UsuarioId == usuarioId).ExecuteDeleteAsync(ct);
+    public void OlvidarDispositivos(Guid usuarioId) => db.AlGuardar(ct => db.Dispositivos.Where(d => d.UsuarioId == usuarioId).ExecuteDeleteAsync(ct));
     public async Task BorrarCaducadosAsync(DateTime ahoraUtc, CancellationToken ct = default)
     {
         await db.Dispositivos.Where(d => d.Expira <= ahoraUtc).ExecuteDeleteAsync(ct);
