@@ -10,10 +10,70 @@ namespace AppConfig.Api.Tests;
 [Collection(Coleccion.Nombre)]
 public class ConcurrenciaTests(ApiFactory api)
 {
+    private const string Filas = "SELECT c.EntornoId FROM configuraciones c JOIN entornos e ON e.Id = c.EntornoId JOIN proyectos p ON p.Id = e.ProyectoId";
+
     private static async Task EjecutarAsync(MySqlConnection conexion, string sql, MySqlTransaction? transaccion = null)
     {
         await using var orden = new MySqlCommand(sql, conexion, transaccion);
         await orden.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>
+    /// Retiene unas filas mientras llegan las peticiones: todas leen y comprueban lo mismo antes de que ninguna pueda escribir.
+    /// </summary>
+    /// <param name="mientras">Lo que cambia otra persona justo antes de soltarlas.</param>
+    private async Task<List<HttpStatusCode>> ALaVezAsync(string retener, string? mientras, params Func<Task<HttpResponseMessage>>[] peticiones)
+    {
+        await using var conexion = await api.ConexionAsync();
+        await using var transaccion = await conexion.BeginTransactionAsync();
+        await EjecutarAsync(conexion, retener, transaccion);
+        var enCurso = peticiones.Select(p => p()).ToList();
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        Assert.DoesNotContain(enCurso, p => p.IsCompleted);
+        if (mientras is not null) await EjecutarAsync(conexion, mientras, transaccion);
+        await transaccion.CommitAsync();
+        return (await Task.WhenAll(enCurso)).Select(r => r.StatusCode).ToList();
+    }
+
+    [Fact]
+    public async Task Publicar_a_la_vez_en_la_base_y_en_un_entorno_no_deja_un_secreto_en_claro()
+    {
+        var admin = await api.EntrarAsync();
+        var ruta = await ProyectoAsync(admin);
+
+        var estados = await ALaVezAsync($"{Filas} WHERE p.Clave = '{ruta.Split('/')[3]}' FOR UPDATE", null,
+            () => admin.PublicarAsync(ruta + "base", 0, ("Token", "Secreto", "oculto")),
+            () => admin.PublicarAsync(ruta + "dev", 0, ("Token", "Texto", "a-la-vista")));
+
+        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], estados.Order());
+    }
+
+    [Fact]
+    public async Task Publicar_a_la_vez_en_dos_entornos_que_no_se_afectan_no_es_un_conflicto()
+    {
+        var admin = await api.EntrarAsync();
+        var ruta = await ProyectoAsync(admin);
+
+        var estados = await ALaVezAsync($"{Filas} WHERE p.Clave = '{ruta.Split('/')[3]}' FOR UPDATE", null,
+            () => admin.PublicarAsync(ruta + "prod", 0, ("A", "Texto", "1")),
+            () => admin.PublicarAsync(ruta + "dev", 0, ("A", "Texto", "2")));
+
+        Assert.All(estados, e => Assert.Equal(HttpStatusCode.OK, e));
+    }
+
+    [Fact]
+    public async Task No_se_publica_con_unas_reglas_que_acaban_de_cambiar()
+    {
+        var admin = await api.EntrarAsync();
+        var ruta = await ProyectoAsync(admin);
+        var clave = ruta.Split('/')[3];
+
+        var estados = await ALaVezAsync($"{Filas} WHERE p.Clave = '{clave}' FOR UPDATE",
+            $$"""INSERT INTO reglas (ProyectoId, Version, Reglas) SELECT Id, 1, '[{"Clave":"Nivel","Valores":["alto"]}]' FROM proyectos WHERE Clave = '{{clave}}'""",
+            () => admin.PublicarAsync(ruta + "dev", 0, ("Nivel", "Texto", "bajo")));
+
+        Assert.Equal([HttpStatusCode.Conflict], estados);
+        Assert.Equal(0, (await admin.LeerAsync(ruta + "dev/config"))["version"]!.GetValue<int>());
     }
 
     [Fact]

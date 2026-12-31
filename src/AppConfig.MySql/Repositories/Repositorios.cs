@@ -82,6 +82,8 @@ public class ReglasRepository(AppConfigDbContext db) : IReglasRepository
 {
     public void Agregar(ReglasProyecto reglas) => db.Reglas.Add(reglas);
     public Task<ReglasProyecto?> ObtenerAsync(Guid proyectoId, CancellationToken ct = default) => db.Reglas.SingleOrDefaultAsync(r => r.ProyectoId == proyectoId, ct);
+    public Task<int> VersionVigenteAsync(Guid proyectoId, CancellationToken ct = default) =>
+        db.Reglas.Where(r => r.ProyectoId == proyectoId).Select(r => r.Version).SingleOrDefaultAsync(ct);
 }
 
 public class PropuestaRepository(AppConfigDbContext db) : IPropuestaRepository

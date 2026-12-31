@@ -41,7 +41,8 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
     {
         try
         {
-            if (_alGuardar.Count == 0) await SaveChangesAsync(ct);
+            if (Database.CurrentTransaction is not null) await EscribirAsync(ct); // La confirma EnExclusivaAsync.
+            else if (_alGuardar.Count == 0) await SaveChangesAsync(ct);
             else await EnTransaccionAsync(() => EscribirAsync(ct), ct);
         }
         catch (DbUpdateConcurrencyException ex) { throw new ConflictoException("Otra persona ha hecho un cambio a la vez. Recarga y vuelve a intentarlo.", ex); }
@@ -50,6 +51,13 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
             throw new ConflictoException("Ya existe, o se acaba de crear a la vez. Recarga y vuelve a intentarlo.", ex);
         }
     }
+
+    public Task EnExclusivaAsync(Cerrojo cerrojo, Func<Task> accion, CancellationToken ct = default) => EnTransaccionAsync(async () =>
+    {
+        // Es lo primero de la transacción: lo que se lea después ya incluye lo que guardó quien tenía el cerrojo.
+        await Database.ExecuteSqlAsync($"SELECT Id FROM proyectos WHERE Id = {cerrojo.ProyectoId} FOR UPDATE", ct);
+        await accion();
+    }, ct);
 
     /// <summary>Los cambios siguen pendientes hasta confirmar: si se corta la conexión, se repite la transacción entera.</summary>
     private async Task EnTransaccionAsync(Func<Task> accion, CancellationToken ct)

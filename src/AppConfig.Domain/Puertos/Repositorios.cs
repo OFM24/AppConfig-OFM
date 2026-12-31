@@ -9,8 +9,25 @@ public interface IUnidadTrabajo
     /// <exception cref="ConflictoException">Otro cambio se ha adelantado o el elemento ya existe.</exception>
     Task GuardarAsync(CancellationToken ct = default);
 
+    /// <summary>
+    /// Ejecuta la acción de una en una por cada cerrojo, en una transacción que se confirma al terminar. Si falla, no se guarda nada. La acción
+    /// debe limitarse a leer sin seguimiento, comprobar y guardar: si se corta la conexión, se repite.
+    /// </summary>
+    /// <exception cref="ConflictoException">Otro cambio se ha adelantado o el elemento ya existe.</exception>
+    Task EnExclusivaAsync(Cerrojo cerrojo, Func<Task> accion, CancellationToken ct = default);
+
     /// <summary>Descarta los cambios sin guardar y suelta lo leído.</summary>
     void Olvidar();
+}
+
+/// <summary>Lo que nadie más puede cambiar mientras se comprueba y se guarda una regla que abarca varios elementos.</summary>
+public sealed record Cerrojo
+{
+    private Cerrojo() { }
+
+    /// <summary>Las publicaciones de un mismo proyecto: la base y los demás entornos deben encajar entre sí.</summary>
+    public static Cerrojo Publicar(Guid proyectoId) => new() { ProyectoId = proyectoId };
+    public Guid? ProyectoId { get; private init; }
 }
 
 public interface IProyectoRepository
@@ -88,6 +105,9 @@ public interface IReglasRepository
 {
     void Agregar(ReglasProyecto reglas);
     Task<ReglasProyecto?> ObtenerAsync(Guid proyectoId, CancellationToken ct = default);
+
+    /// <summary>Solo el número de versión, tal como está ahora en la base de datos. 0 si nunca ha habido reglas.</summary>
+    Task<int> VersionVigenteAsync(Guid proyectoId, CancellationToken ct = default);
 }
 
 public interface IPropuestaRepository
