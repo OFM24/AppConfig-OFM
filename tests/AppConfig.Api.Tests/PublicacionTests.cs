@@ -169,6 +169,25 @@ public class PublicacionTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Un_entorno_protegido_no_se_puede_quedar_sin_dos_personas_que_lo_editen()
+    {
+        const string Motivo = "se quedaría con menos de dos personas";
+        var admin = await api.EntrarAsync();
+        var ruta = await ProyectoAsync(admin);
+        var (_, id) = await api.UsuarioAsync(admin);
+        foreach (var entorno in new[] { "prod", "base" }) (await ConcederAsync(admin, id, ruta, entorno, "Editor")).EnsureSuccessStatusCode();
+        (await admin.PutAsJsonAsync(ruta + "prod/proteccion", new { protegido = true })).EnsureSuccessStatusCode();
+
+        await RechazadoAsync(await ConcederAsync(admin, id, ruta, "prod", "Lector"), Motivo);
+        await RechazadoAsync(await ConcederAsync(admin, id, ruta, "base", null), Motivo);
+        await RechazadoAsync(await admin.PutAsJsonAsync($"/api/usuarios/{id}", new { esAdmin = false, activo = false }), Motivo);
+
+        var (_, relevo) = await api.UsuarioAsync(admin);
+        foreach (var entorno in new[] { "prod", "base" }) (await ConcederAsync(admin, relevo, ruta, entorno, "Editor")).EnsureSuccessStatusCode();
+        (await ConcederAsync(admin, id, ruta, "prod", null)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
     public async Task El_cliente_de_OpenFeature_evalua_los_flags_segmentados()
     {
         var admin = await api.EntrarAsync();

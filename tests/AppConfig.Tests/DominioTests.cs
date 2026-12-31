@@ -176,6 +176,29 @@ public class DominioTests
     }
 
     [Fact]
+    public void No_se_puede_quitar_a_quien_hace_falta_pero_lo_que_ya_faltaba_no_impide_otros_cambios()
+    {
+        var prod = new EntornoProtegido(Guid.NewGuid(), "p", "prod");
+        Usuario Persona(string nombre, bool esAdmin = false, bool edita = false)
+        {
+            var usuario = new Usuario(nombre, "hash", esAdmin, Ahora);
+            if (edita) usuario.Conceder(prod.Id, Nivel.Editor);
+            return usuario;
+        }
+        Plantilla Con(params Usuario[] usuarios) => new(usuarios, [prod]);
+        var (jefa, ana, luis) = (Persona("jefa", esAdmin: true), Persona("ana", edita: true), Persona("luis"));
+
+        Con(jefa, ana).ComprobarDesde(Con(jefa, ana, luis));
+        Assert.Contains("p/prod", Assert.Throws<DominioException>(() => Con(jefa, luis).ComprobarDesde(Con(jefa, ana))).Message);
+        Assert.Contains("administrador", Assert.Throws<DominioException>(() => Con(ana, Persona("eva", edita: true)).ComprobarDesde(Con(jefa, ana))).Message);
+        Assert.Contains("dos personas", Assert.Throws<DominioException>(() => Con(jefa).ComprobarDesde(new Plantilla([jefa], []))).Message);
+        // Datos anteriores a esta comprobación: con un solo editor se puede seguir trabajando, pero no quitarlo.
+        Con(jefa, luis).ComprobarDesde(Con(jefa));
+        jefa.CambiarEstado(true, false);
+        Con(jefa, ana).ComprobarDesde(Con(jefa));
+    }
+
+    [Fact]
     public void Una_api_key_de_escritura_solo_cambia_lo_que_cuelga_de_su_limite()
     {
         var (key, valor) = ApiKey.Emitir(Guid.NewGuid(), "ci", null, "ana", Ahora, Alcance.Escritura, "Web");

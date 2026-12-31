@@ -7,8 +7,15 @@ namespace AppConfig.Application;
 public sealed record EntornoVisible(string Nombre, bool EsBase, Nivel Nivel, bool Protegido);
 public sealed record ProyectoVisible(string Clave, string Nombre, IReadOnlyList<EntornoVisible> Entornos);
 
-public class GestionProyectos(Acceso acceso, IProyectoRepository proyectos, IUsuarioRepository usuarios, IConfiguracionRepository configuraciones, IAuditoriaRepository auditoria,
-    IUnidadTrabajo trabajo, INotificadorCambios notificador, TimeProvider reloj)
+public class GestionProyectos(
+    Acceso acceso,
+    IProyectoRepository proyectos,
+    IConfiguracionRepository configuraciones,
+    IAuditoriaRepository auditoria,
+    IUnidadTrabajo trabajo,
+    CambiosDePlantilla plantilla,
+    INotificadorCambios notificador,
+    TimeProvider reloj)
 {
     /// <summary>Proyectos en los que el usuario puede ver algún entorno, solo con esos entornos.</summary>
     public async Task<IReadOnlyList<ProyectoVisible>> ListarAsync(Guid actor, CancellationToken ct = default)
@@ -48,13 +55,10 @@ public class GestionProyectos(Acceso acceso, IProyectoRepository proyectos, IUsu
         var entorno = proyecto.BuscarEntorno(nombre) ?? throw new NoEncontradoException("El entorno no existe.");
         var protegidos = proyecto.Entornos.Where(e => e.Protegido).ToList();
         proyecto.Proteger(entorno, proteger);
-        var nuevos = proyecto.Entornos.Where(e => e.Protegido).Except(protegidos).ToList();
-        var activos = (await usuarios.ListarAsync(ct)).Where(u => u.Activo).ToList();
-        if (nuevos.FirstOrDefault(e => activos.Count(u => u.NivelEn(e.Id) == Nivel.Editor) < 2) is { } solo)
-            throw new DominioException($"Hacen falta al menos dos personas que puedan editar '{solo.Nombre}': una propone y otra aprueba.");
-        foreach (var e in proteger ? nuevos : protegidos.Where(e => !e.Protegido))
-            auditoria.Agregar(new(admin.Nombre, proteger ? "entorno.protegido" : "entorno.desprotegido", $"{proyecto.Clave}/{e.Nombre}", null, reloj.Ahora()));
-        await trabajo.GuardarAsync(ct);
+        var cambiados = proteger ? proyecto.Entornos.Where(e => e.Protegido).Except(protegidos) : protegidos.Where(e => !e.Protegido);
+        var accion = proteger ? "entorno.protegido" : "entorno.desprotegido";
+        foreach (var e in cambiados.ToList()) auditoria.Agregar(new(admin.Nombre, accion, $"{proyecto.Clave}/{e.Nombre}", null, reloj.Ahora()));
+        await plantilla.GuardarAsync(ct);
         return Ver(proyecto, admin);
     }
 

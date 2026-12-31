@@ -55,7 +55,8 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
     public Task EnExclusivaAsync(Cerrojo cerrojo, Func<Task> accion, CancellationToken ct = default) => EnTransaccionAsync(async () =>
     {
         // Es lo primero de la transacción: lo que se lea después ya incluye lo que guardó quien tenía el cerrojo.
-        await Database.ExecuteSqlAsync($"SELECT Id FROM proyectos WHERE Id = {cerrojo.ProyectoId} FOR UPDATE", ct);
+        if (cerrojo.ProyectoId is { } proyecto) await Database.ExecuteSqlAsync($"SELECT Id FROM proyectos WHERE Id = {proyecto} FOR UPDATE", ct);
+        else await Database.ExecuteSqlAsync($"SELECT Id FROM usuarios ORDER BY Id FOR UPDATE", ct);
         await accion();
     }, ct);
 

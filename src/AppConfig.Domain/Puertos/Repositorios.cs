@@ -27,6 +27,11 @@ public sealed record Cerrojo
 
     /// <summary>Las publicaciones de un mismo proyecto: la base y los demás entornos deben encajar entre sí.</summary>
     public static Cerrojo Publicar(Guid proyectoId) => new() { ProyectoId = proyectoId };
+
+    /// <summary>Quién administra y quién edita cada entorno protegido.</summary>
+    public static Cerrojo Plantilla { get; } = new();
+
+    /// <summary>Null: el de la plantilla.</summary>
     public Guid? ProyectoId { get; private init; }
 }
 
@@ -37,6 +42,9 @@ public interface IProyectoRepository
     Task<IReadOnlyList<Proyecto>> ListarAsync(CancellationToken ct = default);
     Task<Proyecto?> BuscarAsync(string clave, CancellationToken ct = default);
     Task<Proyecto?> BuscarPorEntornoAsync(Guid entornoId, CancellationToken ct = default);
+
+    /// <summary>Sin seguimiento: tal como están ahora en la base de datos.</summary>
+    Task<IReadOnlyList<EntornoProtegido>> ProtegidosAsync(CancellationToken ct = default);
 }
 
 public interface IConfiguracionRepository
@@ -67,6 +75,8 @@ public interface IUsuarioRepository
     Task<Usuario?> ObtenerAsync(Guid id, CancellationToken ct = default);
     Task<Usuario?> BuscarPorNombreAsync(string nombre, CancellationToken ct = default);
     Task<Usuario?> BuscarPorSsoAsync(string ssoId, CancellationToken ct = default);
+
+    /// <summary>Sin seguimiento: tal como están ahora en la base de datos.</summary>
     Task<IReadOnlyList<Usuario>> ListarAsync(CancellationToken ct = default);
     Task<bool> HayAdministradorAsync(CancellationToken ct = default);
 }

@@ -13,6 +13,8 @@ public class ProyectoRepository(AppConfigDbContext db) : IProyectoRepository
     public Task<Proyecto?> BuscarAsync(string clave, CancellationToken ct = default) => db.Proyectos.SingleOrDefaultAsync(p => p.Clave == clave, ct);
     public Task<Proyecto?> BuscarPorEntornoAsync(Guid entornoId, CancellationToken ct = default) =>
         db.Proyectos.SingleOrDefaultAsync(p => p.Entornos.Any(e => e.Id == entornoId), ct);
+    public async Task<IReadOnlyList<EntornoProtegido>> ProtegidosAsync(CancellationToken ct = default) =>
+        await db.Proyectos.SelectMany(p => p.Entornos.Where(e => e.Protegido).Select(e => new EntornoProtegido(e.Id, p.Clave, e.Nombre))).ToListAsync(ct);
 }
 
 public class ConfiguracionRepository(AppConfigDbContext db) : IConfiguracionRepository

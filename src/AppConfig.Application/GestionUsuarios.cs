@@ -7,8 +7,17 @@ namespace AppConfig.Application;
 public sealed record PermisoVisible(string Proyecto, string Entorno, Nivel Nivel);
 public sealed record UsuarioVisible(Guid Id, string Nombre, bool EsAdmin, bool Activo, bool SegundoFactor, bool Sso, IReadOnlyList<PermisoVisible> Permisos);
 
-public class GestionUsuarios(Acceso acceso, IUsuarioRepository usuarios, IProyectoRepository proyectos, ISesionRepository sesiones, IAccesoRepository accesos, IAuditoriaRepository auditoria,
-    IHasherPassword hasher, IUnidadTrabajo trabajo, TimeProvider reloj)
+public class GestionUsuarios(
+    Acceso acceso,
+    IUsuarioRepository usuarios,
+    IProyectoRepository proyectos,
+    ISesionRepository sesiones,
+    IAccesoRepository accesos,
+    IAuditoriaRepository auditoria,
+    IHasherPassword hasher,
+    IUnidadTrabajo trabajo,
+    CambiosDePlantilla plantilla,
+    TimeProvider reloj)
 {
     public async Task<IReadOnlyList<UsuarioVisible>> ListarAsync(Guid actor, CancellationToken ct = default)
     {
@@ -35,7 +44,7 @@ public class GestionUsuarios(Acceso acceso, IUsuarioRepository usuarios, IProyec
     public async Task ModificarAsync(Guid actor, Guid id, bool esAdmin, bool activo, string? passwordNueva, CancellationToken ct = default)
     {
         var admin = await acceso.AdministradorAsync(actor, ct);
-        // Así siempre queda al menos un administrador.
+        // Nadie se queda fuera por error. Que quede algún administrador lo comprueba la plantilla al guardar.
         if (actor == id && !(esAdmin && activo)) throw new DominioException("No puedes desactivarte ni quitarte el rol de administrador.");
         var usuario = await ObtenerAsync(id, ct);
         usuario.CambiarEstado(esAdmin, activo);
@@ -43,7 +52,7 @@ public class GestionUsuarios(Acceso acceso, IUsuarioRepository usuarios, IProyec
         auditoria.Agregar(new(admin.Nombre, "usuario.modificado", null,
             $"{usuario.Nombre}: admin={(esAdmin ? "sí" : "no")}, activo={(activo ? "sí" : "no")}{(string.IsNullOrEmpty(passwordNueva) ? "" : ", contraseña nueva")}", reloj.Ahora()));
         if (!activo || !string.IsNullOrEmpty(passwordNueva)) CerrarTodo(id);
-        await trabajo.GuardarAsync(ct);
+        await plantilla.GuardarAsync(ct);
     }
 
     /// <summary>Para quien ha perdido el móvil y los códigos de recuperación.</summary>
@@ -66,7 +75,7 @@ public class GestionUsuarios(Acceso acceso, IUsuarioRepository usuarios, IProyec
         var usuario = await ObtenerAsync(id, ct);
         usuario.Conceder(contexto.Entorno.Id, nivel);
         auditoria.Agregar(new(admin.Nombre, "permiso.cambiado", contexto.Ambito, $"{usuario.Nombre}: {nivel?.ToString() ?? "sin acceso"}", reloj.Ahora()));
-        await trabajo.GuardarAsync(ct);
+        await plantilla.GuardarAsync(ct);
     }
 
     /// <summary>Cambia la contraseña propia y cierra todas las sesiones, incluida la actual.</summary>

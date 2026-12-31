@@ -77,6 +77,45 @@ public class ConcurrenciaTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Dos_administradores_que_se_degradan_a_la_vez_no_dejan_el_panel_sin_ninguno()
+    {
+        var admin = await api.EntrarAsync();
+        var (otro, id) = await api.UsuarioAsync(admin);
+        (await admin.PutAsJsonAsync($"/api/usuarios/{id}", new { esAdmin = true, activo = true })).EnsureSuccessStatusCode();
+        var primero = (await admin.LeerAsync("/api/usuarios")).AsArray().Single(u => u!["nombre"]!.GetValue<string>() == "admin")!["id"]!.GetValue<string>();
+        try
+        {
+            var estados = await ALaVezAsync("SELECT Id FROM usuarios FOR UPDATE", null,
+                () => admin.PutAsJsonAsync($"/api/usuarios/{id}", new { esAdmin = false, activo = true }),
+                () => otro.PutAsJsonAsync($"/api/usuarios/{primero}", new { esAdmin = false, activo = true }));
+
+            Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.BadRequest], estados.Order());
+        }
+        finally
+        {
+            // Las demás pruebas usan el mismo servidor y necesitan a "admin".
+            await using var conexion = await api.ConexionAsync();
+            await EjecutarAsync(conexion, "UPDATE usuarios SET EsAdmin = (Nombre = 'admin')");
+        }
+    }
+
+    [Fact]
+    public async Task Proteger_un_entorno_a_la_vez_que_se_quita_a_su_segundo_editor_no_lo_deja_sin_quien_apruebe()
+    {
+        var admin = await api.EntrarAsync();
+        var ruta = await ProyectoAsync(admin);
+        var (_, id) = await api.UsuarioAsync(admin);
+        foreach (var entorno in new[] { "base", "prod" }) (await ConcederAsync(admin, id, ruta, entorno, "Editor")).EnsureSuccessStatusCode();
+
+        var estados = await ALaVezAsync("SELECT e.Id FROM entornos e JOIN permisos p ON p.EntornoId = e.Id FOR UPDATE", null,
+            () => admin.PutAsJsonAsync(ruta + "prod/proteccion", new { protegido = true }),
+            () => ConcederAsync(admin, id, ruta, "prod", null));
+
+        Assert.Single(estados, HttpStatusCode.BadRequest);
+        Assert.Single(estados, e => e is HttpStatusCode.OK or HttpStatusCode.NoContent);
+    }
+
+    [Fact]
     public async Task Si_no_se_pueden_cerrar_las_sesiones_tampoco_se_guarda_el_cambio_que_las_cierra()
     {
         var admin = await api.EntrarAsync();
