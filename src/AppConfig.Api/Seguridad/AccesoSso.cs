@@ -4,7 +4,9 @@ using AppConfig.Application;
 using AppConfig.Domain;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
 
 namespace AppConfig.Api.Seguridad;
 
@@ -34,6 +36,18 @@ public static class AccesoSso
             cookie.SameSite = SameSiteMode.Lax;
             cookie.SecurePolicy = desarrollo ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
         }
+        // ASP.NET no exige firma en el token que llega directo del SSO: se fía del TLS. Aquí se comprueba siempre.
+        o.Events.OnTokenResponseReceived = async contexto =>
+        {
+            var (token, sso, ct) = (contexto.TokenEndpointResponse.IdToken, contexto.Options, contexto.HttpContext.RequestAborted);
+            var resultado = await ValidarAsync(token, sso, ct);
+            if (!resultado.IsValid && resultado.Exception is SecurityTokenSignatureKeyNotFoundException)
+            {
+                sso.ConfigurationManager!.RequestRefresh(); // El SSO puede haber cambiado de clave.
+                resultado = await ValidarAsync(token, sso, ct);
+            }
+            if (!resultado.IsValid) contexto.Fail("El token de identidad no es válido.");
+        };
         o.Events.OnTicketReceived = RecibirAsync;
         o.Events.OnRemoteFailure = contexto =>
         {
@@ -43,6 +57,16 @@ public static class AccesoSso
             return Task.CompletedTask;
         };
     });
+
+    private static async Task<TokenValidationResult> ValidarAsync(string token, OpenIdConnectOptions sso, CancellationToken ct)
+    {
+        var configuracion = await sso.ConfigurationManager!.GetConfigurationAsync(ct);
+        return await new JsonWebTokenHandler().ValidateTokenAsync(token, new TokenValidationParameters
+        {
+            ValidIssuer = configuracion.Issuer, ValidAudience = sso.ClientId, IssuerSigningKeys = configuracion.SigningKeys,
+            ValidAlgorithms = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512"] // Solo con clave pública.
+        });
+    }
 
     public static void MapSso(this IEndpointRouteBuilder app, bool activo)
     {

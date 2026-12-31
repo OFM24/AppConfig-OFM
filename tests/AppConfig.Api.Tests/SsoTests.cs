@@ -28,6 +28,8 @@ public class SsoTests(ApiFactory api)
         public (string Sub, string Nombre) Persona;
         public string? Nonce, Reto;
         public bool Caido;
+        /// <summary>Para los ataques: fabrica el token de identidad con esos datos y la clave buena.</summary>
+        public Func<SecurityTokenDescriptor, RsaSecurityKey, string>? Falsificar;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage peticion, CancellationToken ct)
         {
@@ -45,12 +47,12 @@ public class SsoTests(ApiFactory api)
             var datos = HttpUtility.ParseQueryString(await peticion.Content!.ReadAsStringAsync(ct));
             Assert.Equal(("codigo", "secreto-sso"), (datos["code"], datos["client_secret"]));
             Assert.Equal(Reto, Base64UrlEncoder.Encode(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(datos["code_verifier"]!))));
-            var token = new JsonWebTokenHandler().CreateToken(new SecurityTokenDescriptor
+            var datosToken = new SecurityTokenDescriptor
             {
                 Issuer = "https://sso.test/", Audience = "appconfig", Expires = DateTime.UtcNow.AddMinutes(5), SigningCredentials = new(_clave, SecurityAlgorithms.RsaSha256),
                 Claims = new Dictionary<string, object> { ["sub"] = Persona.Sub, ["name"] = Persona.Nombre, ["nonce"] = Nonce! }
-            });
-            return Json(new { access_token = "x", token_type = "Bearer", id_token = token });
+            };
+            return Json(new { access_token = "x", token_type = "Bearer", id_token = Falsificar?.Invoke(datosToken, _clave) ?? new JsonWebTokenHandler().CreateToken(datosToken) });
         }
 
         private static HttpResponseMessage Json(object o) => new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(o), System.Text.Encoding.UTF8, "application/json") };
@@ -114,6 +116,29 @@ public class SsoTests(ApiFactory api)
         Assert.Equal(2, (await admin.LeerAsync("/api/usuarios")).AsArray().Count); // La segunda vez no crea otra.
         Assert.Equal(HttpStatusCode.Unauthorized, (await Cliente(servidor).PostAsJsonAsync("/api/sesion", new { usuario = "admin-2", password = "" })).StatusCode);
         await BorrarAsync(servidor);
+    }
+
+    [Fact]
+    public async Task Un_token_de_identidad_sin_la_firma_del_SSO_no_abre_sesion()
+    {
+        static string Firmar(SecurityTokenDescriptor d, SecurityKey clave, string algoritmo = SecurityAlgorithms.RsaSha256) { d.SigningCredentials = new(clave, algoritmo); return new JsonWebTokenHandler().CreateToken(d); }
+        var ataques = new Dictionary<string, Func<SecurityTokenDescriptor, RsaSecurityKey, string>>
+        {
+            ["sin firma"] = (d, k) => $"{Base64UrlEncoder.Encode("""{"alg":"none","typ":"JWT"}""")}.{Firmar(d, k).Split('.')[1]}.",
+            ["firma vacía"] = (d, k) => Firmar(d, k) is var t ? t[..(t.LastIndexOf('.') + 1)] : "",
+            ["HS256 con la clave pública"] = (d, k) => Firmar(d, new SymmetricSecurityKey(k.Rsa.ExportSubjectPublicKeyInfo()) { KeyId = "k1" }, SecurityAlgorithms.HmacSha256),
+            ["otra clave con el mismo nombre"] = (d, _) => Firmar(d, new RsaSecurityKey(RSA.Create(2048)) { KeyId = "k1" })
+        };
+        var (servidor, _, proveedor) = Crear();
+        var abiertas = new List<string>();
+        foreach (var (nombre, falsificar) in ataques)
+        {
+            proveedor.Falsificar = falsificar;
+            var http = Cliente(servidor);
+            if (await IrAsync(http, proveedor, "sub-falso", "Falso") != "/#/acceso/sso-error" || (await http.GetAsync("/api/sesion")).StatusCode != HttpStatusCode.Unauthorized) abiertas.Add(nombre);
+        }
+        await BorrarAsync(servidor);
+        Assert.Empty(abiertas);
     }
 
     [Fact]
