@@ -11,10 +11,20 @@ public static class Herencia
     /// <param name="propia">Null si se consulta la propia base.</param>
     public static IReadOnlyList<EntradaEfectiva> Resolver(Configuracion configuracionBase, Configuracion? propia)
     {
-        if (propia is null) return configuracionBase.Entradas.Select(e => new EntradaEfectiva(e, configuracionBase.EntornoId, false, null)).ToList();
-        var efectivas = configuracionBase.Entradas.ToDictionary(e => e.Clave, e => new EntradaEfectiva(e, configuracionBase.EntornoId, true, null), Entrada.Comparador);
+        if (propia is null)
+            return configuracionBase.Entradas.Select(e => new EntradaEfectiva(e, configuracionBase.EntornoId, false, null)).ToList();
+        var efectivas = configuracionBase.Entradas.ToDictionary(
+            e => e.Clave,
+            e => new EntradaEfectiva(e, configuracionBase.EntornoId, true, null),
+            Entrada.Comparador
+        );
         foreach (var entrada in propia.Entradas)
-            efectivas[entrada.Clave] = new EntradaEfectiva(entrada, propia.EntornoId, false, efectivas.GetValueOrDefault(entrada.Clave)?.Entrada);
+            efectivas[entrada.Clave] = new EntradaEfectiva(
+                entrada,
+                propia.EntornoId,
+                false,
+                efectivas.GetValueOrDefault(entrada.Clave)?.Entrada
+            );
         return efectivas.Values.OrderBy(e => e.Entrada.Clave, Entrada.Comparador).ToList();
     }
 
@@ -24,10 +34,13 @@ public static class Herencia
     /// </summary>
     public static void ComprobarTipos(Configuracion configuracionBase, IEnumerable<Configuracion> hijas)
     {
-        if (configuracionBase.Entradas.Any(e => e.Tipo == TipoEntrada.Excluida)) throw new DominioException("En la base no se puede excluir una clave: quítala.");
+        if (configuracionBase.Entradas.Any(e => e.Tipo == TipoEntrada.Excluida))
+            throw new DominioException("En la base no se puede excluir una clave: quítala.");
         var tipos = configuracionBase.Entradas.ToDictionary(e => e.Clave, e => e.Tipo, Entrada.Comparador);
         foreach (var entrada in hijas.SelectMany(h => h.Entradas))
             if (entrada.Tipo != TipoEntrada.Excluida && tipos.TryGetValue(entrada.Clave, out var tipo) && tipo != entrada.Tipo)
-                throw new DominioException($"'{entrada.Clave}' es {tipo} en la base y {entrada.Tipo} en un entorno que la sobrescribe: deben coincidir.");
+                throw new DominioException(
+                    $"'{entrada.Clave}' es {tipo} en la base y {entrada.Tipo} en un entorno que la sobrescribe: deben coincidir."
+                );
     }
 }

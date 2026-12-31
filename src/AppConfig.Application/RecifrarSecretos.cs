@@ -8,8 +8,16 @@ namespace AppConfig.Application;
 /// Pasa a la clave maestra actual todo lo cifrado con las anteriores: valores vigentes, historial, propuestas y segundos factores.
 /// Se puede interrumpir y repetir, y las aplicaciones siguen funcionando mientras tanto.
 /// </summary>
-public class RecifrarSecretos(IProyectoRepository proyectos, IConfiguracionRepository configuraciones, IPropuestaRepository propuestas, IUsuarioRepository usuarios,
-    IAuditoriaRepository auditoria, IUnidadTrabajo trabajo, ICifrador cifrador, TimeProvider reloj)
+public class RecifrarSecretos(
+    IProyectoRepository proyectos,
+    IConfiguracionRepository configuraciones,
+    IPropuestaRepository propuestas,
+    IUsuarioRepository usuarios,
+    IAuditoriaRepository auditoria,
+    IUnidadTrabajo trabajo,
+    ICifrador cifrador,
+    TimeProvider reloj
+)
 {
     private const int VueltasMaximo = 10;
 
@@ -22,7 +30,8 @@ public class RecifrarSecretos(IProyectoRepository proyectos, IConfiguracionRepos
         {
             var (cambiados, conflictos) = await VueltaAsync(ct);
             total += cambiados;
-            if (cambiados + conflictos > 0) continue;
+            if (cambiados + conflictos > 0)
+                continue;
             auditoria.Agregar(new("sistema", "secretos.recifrados", null, $"{total} elementos", reloj.Ahora()));
             await trabajo.GuardarAsync(ct);
             return total;
@@ -57,7 +66,8 @@ public class RecifrarSecretos(IProyectoRepository proyectos, IConfiguracionRepos
             {
                 var u = await usuarios.ObtenerAsync(id, ct);
                 var antes = u?.TotpCifrado;
-                if (u is not null) SegundoFactor.Recifrar(u, cifrador);
+                if (u is not null)
+                    SegundoFactor.Recifrar(u, cifrador);
                 return antes != u?.TotpCifrado;
             });
         return (cambiados, conflictos);
@@ -65,7 +75,8 @@ public class RecifrarSecretos(IProyectoRepository proyectos, IConfiguracionRepos
         bool Cambiar(IEnumerable<Entrada>? entradas, Guid entorno, Action<Func<Entrada, Entrada>> aplicar)
         {
             Entrada Recifrar(Entrada e) => e.Recifrar((clave, cifrado) => cifrador.Recifrar(cifrado, entorno, clave));
-            if (entradas is null || entradas.All(e => Recifrar(e) == e)) return false;
+            if (entradas is null || entradas.All(e => Recifrar(e) == e))
+                return false;
             aplicar(Recifrar);
             return true;
         }
@@ -74,12 +85,19 @@ public class RecifrarSecretos(IProyectoRepository proyectos, IConfiguracionRepos
         {
             try
             {
-                if (!await cambiar()) return;
+                if (!await cambiar())
+                    return;
                 await trabajo.GuardarAsync(ct);
                 cambiados++;
             }
-            catch (ConflictoException) { conflictos++; }
-            finally { trabajo.Olvidar(); }
+            catch (ConflictoException)
+            {
+                conflictos++;
+            }
+            finally
+            {
+                trabajo.Olvidar();
+            }
         }
     }
 }

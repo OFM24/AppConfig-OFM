@@ -17,6 +17,7 @@ public class IntentosAcceso
     public const string SegundoFactor = "2fa";
 
     private IntentosAcceso() { }
+
     public IntentosAcceso(Guid usuarioId, string origen) => (UsuarioId, Origen) = (usuarioId, origen);
 
     public Guid UsuarioId { get; private set; }
@@ -47,7 +48,15 @@ public class Dispositivo
     public static (Dispositivo Dispositivo, string Valor) Recordar(Guid usuarioId, DateTime ahoraUtc)
     {
         var valor = Credenciales.Generar("");
-        return (new Dispositivo { Hash = Credenciales.Hash(valor), UsuarioId = usuarioId, Expira = ahoraUtc + Vigencia }, valor);
+        return (
+            new Dispositivo
+            {
+                Hash = Credenciales.Hash(valor),
+                UsuarioId = usuarioId,
+                Expira = ahoraUtc + Vigencia,
+            },
+            valor
+        );
     }
 
     public string Hash { get; private set; } = null!;
@@ -60,8 +69,13 @@ public class Lectura
 {
     private Lectura() { }
 
-    public Lectura(ApiKey key, string ambito, int versionBase, int version, string? ip, DateTime ahoraUtc) =>
-        (ApiKeyId, Nombre, Ambito, VersionBase, Version, Ip, Primera, Ultima, Veces) = (key.Id, key.Nombre, ambito, versionBase, version, ip ?? "", ahoraUtc, ahoraUtc, 1);
+    public Lectura(ApiKey key, string ambito, int versionBase, int version, string? ip, DateTime ahoraUtc)
+    {
+        (ApiKeyId, Nombre) = (key.Id, key.Nombre);
+        (Ambito, VersionBase, Version) = (ambito, versionBase, version);
+        Ip = ip ?? "";
+        (Primera, Ultima, Veces) = (ahoraUtc, ahoraUtc, 1);
+    }
 
     public Guid ApiKeyId { get; private set; }
     public string Nombre { get; private set; } = null!;

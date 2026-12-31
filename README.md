@@ -111,7 +111,7 @@ Se evalúan con cualquier [cliente de OpenFeature compatible con OFREP](https://
 - **Referencias:** `${Clave}` en un texto o secreto se sustituye al entregar la configuración. En el panel se ve sin resolver, para no mostrar secretos. `$${Clave}` se deja escrito tal cual. No se puede publicar una referencia rota o circular.
 - **Excluir:** un entorno puede quitar una clave que hereda de `base`.
 - **Reglas** (administradores): clave obligatoria, rango, valores admitidos o esquema JSON. No se puede publicar lo que las incumpla; los problemas que ya existieran se muestran, pero no bloquean otros entornos.
-- **Aprobación:** en cada entorno se puede exigir que otra persona apruebe los cambios. Al activarla en uno, se activa también en `base`, que le afecta. Viene desactivada y necesita al menos dos personas que puedan publicar allí.
+- **Aprobación:** en cada entorno se puede exigir que otra persona apruebe los cambios. Al activarla en uno, se activa también en `base`, que le afecta. Viene desactivada y necesita al menos dos personas que puedan publicar allí: mientras esté activa, no se admite ningún cambio de permisos o de usuarios que deje a menos de dos.
 - **Comparar:** muestra en qué se diferencian dos entornos y copia lo que elijas. Copiar un secreto exige poder verlo en el origen.
 
 ## Arquitectura
@@ -127,7 +127,9 @@ Hexagonal con DDD: las dependencias van siempre hacia el dominio.
 | `web` | Panel en React; solo conoce la API de gestión | — |
 | `AppConfig.Sdk`, `AppConfig.Cli` | Clientes; solo conocen la API HTTP | — |
 
-Unos tests fallan si el dominio o los casos de uso pasan a depender de la base de datos o de la web.
+Unos tests fallan si el dominio o los casos de uso pasan a depender de la base de datos o de la web, o si la entrada web usa un repositorio en lugar de un caso de uso.
+
+Cada caso de uso guarda todo junto en una transacción. Las reglas que abarcan varios elementos (los tipos entre la base y los entornos, las reglas por clave y las personas que hacen falta) se comprueban dentro de ella con un bloqueo en MySQL, así que valen también entre instancias.
 
 ## API de gestión
 
@@ -154,7 +156,7 @@ La usa el panel. Necesita la cookie de `POST /api/sesion` y, salvo en los `GET`,
 | `GET /api/auditoria` | Quién hizo qué y cuándo |
 | `/health`, `/health/live` | Estado con la base de datos, y solo del proceso |
 
-Al publicar se envía `versionEsperada`: si alguien se ha adelantado, responde `409` en lugar de pisar su cambio.
+Al publicar se envía `versionEsperada`: si alguien se ha adelantado, responde `409` en lugar de pisar su cambio. También si, mientras se publicaba, ha cambiado algo de lo que depende: la base, otro entorno que hereda de ella, las reglas o si el entorno exige aprobación.
 
 ## Permisos
 
@@ -164,13 +166,13 @@ Al publicar se envía `versionEsperada`: si alguien se ha adelantado, responde `
 | Publicar, volver atrás y ver los secretos de ese entorno | No | Sí | Sí |
 | API keys, proyectos, usuarios y auditoría | No | No | Sí |
 
-Los permisos son por entorno, y `base` es uno más: quien lo edita afecta a todos. Un editor de `dev` ve las claves heredadas, pero no puede revelar los secretos de `base`.
+Los permisos son por entorno, y `base` es uno más: quien lo edita afecta a todos. Un editor de `dev` ve las claves heredadas, pero no puede revelar los secretos de `base`. Siempre debe quedar al menos un administrador activo.
 
 ## Acceso al panel
 
 - **Segundo factor (TOTP):** cada persona lo activa en «Mi cuenta» y recibe 10 códigos de recuperación. Si los pierde, un administrador puede quitárselo.
 - **Bloqueo:** 5 fallos bloquean 15 minutos a quien falla (su IP o su navegador), no la cuenta. Quien ya ha entrado antes desde su navegador puede seguir haciéndolo aunque otros prueben contraseñas con su nombre.
-- **Auditoría:** quedan registrados los accesos, también los fallidos, y en cada entorno qué API key ha leído qué versión, desde qué IP y cuántas veces.
+- **Auditoría:** quedan registrados los accesos, también los fallidos y los códigos incorrectos al quitar el segundo factor, y en cada entorno qué API key ha leído qué versión, desde qué IP y cuántas veces.
 
 ### Con SSO-OFM u otro OpenID Connect
 
@@ -235,5 +237,7 @@ SSO-OFM lee sus ajustes de aquí. Su README indica qué valores publicar.
 `dotnet test tests/AppConfig.Tests` no necesita nada más. `tests/AppConfig.Api.Tests` usa Docker; para usar otro servidor, define `APPCONFIG_TEST_MYSQL` con una cadena de conexión sin base de datos.
 
 Los del panel, en `web`: `npm run tipos`, `npm run lint` y `npm test`.
+
+El formato lo ponen `dotnet tool restore && dotnet csharpier format src tests` y, en `web`, `npm run formato`. Para solo comprobarlo: `dotnet csharpier check src tests` y `npm run formato:comprobar`.
 
 El panel toma sus tipos del contrato de la API. Si cambias la API, un test avisa: ejecútalo con `ACTUALIZAR_CONTRATO=1` y después `npm run tipos-api` en `web`.

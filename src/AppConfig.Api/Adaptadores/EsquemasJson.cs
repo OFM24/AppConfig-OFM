@@ -17,7 +17,10 @@ public class EsquemasJson : IEsquemasJson
             Leer(esquema).Evaluate(vacio.RootElement);
         }
         catch (RegexMatchTimeoutException) { }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { throw new DominioException($"Un esquema JSON no es válido: {ex.Message}"); }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            throw new DominioException($"Un esquema JSON no es válido: {ex.Message}");
+        }
     }
 
     public bool Cumple(string valor, string esquema)
@@ -27,9 +30,13 @@ public class EsquemasJson : IEsquemasJson
             using var json = JsonDocument.Parse(valor);
             return Leer(esquema).Evaluate(json.RootElement).IsValid;
         }
-        catch (Exception ex) when (ex is not OutOfMemoryException) { return false; }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            return false;
+        }
     }
 
     // Registro propio: dos esquemas con el mismo $id no deben chocar.
-    private static JsonSchema Leer(string esquema) => JsonSchema.FromText(esquema, new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+    private static JsonSchema Leer(string esquema) =>
+        JsonSchema.FromText(esquema, new BuildOptions { SchemaRegistry = new SchemaRegistry() });
 }

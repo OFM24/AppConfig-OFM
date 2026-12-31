@@ -6,9 +6,14 @@ public class DominioTests
 {
     private static readonly DateTime Ahora = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    private static Entrada E(string clave, string valor, TipoEntrada tipo = TipoEntrada.Texto) => Entrada.Crear(clave, tipo, valor, (_, v) => $"cifrado({v})");
-    private static VersionConfiguracion? Publicar(Configuracion c, params Cambio[] cambios) => c.Aplicar(cambios, c.Version, "ana", null, Ahora);
-    private static Cambio Definir(string clave, string valor, TipoEntrada tipo = TipoEntrada.Texto) => Cambio.Definir(E(clave, valor, tipo));
+    private static Entrada E(string clave, string valor, TipoEntrada tipo = TipoEntrada.Texto) =>
+        Entrada.Crear(clave, tipo, valor, (_, v) => $"cifrado({v})");
+
+    private static VersionConfiguracion? Publicar(Configuracion c, params Cambio[] cambios) =>
+        c.Aplicar(cambios, c.Version, "ana", null, Ahora);
+
+    private static Cambio Definir(string clave, string valor, TipoEntrada tipo = TipoEntrada.Texto) =>
+        Cambio.Definir(E(clave, valor, tipo));
 
     [Fact]
     public void Un_entorno_hereda_de_la_base_y_solo_sobrescribe_lo_suyo()
@@ -87,8 +92,10 @@ public class DominioTests
     [InlineData("", TipoEntrada.Texto, "x", false)]
     public void Valida_claves_y_valores(string clave, TipoEntrada tipo, string valor, bool valida)
     {
-        if (valida) E(clave, valor, tipo);
-        else Assert.Throws<DominioException>(() => E(clave, valor, tipo));
+        if (valida)
+            E(clave, valor, tipo);
+        else
+            Assert.Throws<DominioException>(() => E(clave, valor, tipo));
     }
 
     [Fact]
@@ -115,9 +122,13 @@ public class DominioTests
     [Fact]
     public void Los_fallos_bloquean_su_origen_un_tiempo()
     {
-        var (ip, conjunto) = (new IntentosAcceso(Guid.NewGuid(), "ip:10.0.0.1"), new IntentosAcceso(Guid.NewGuid(), IntentosAcceso.Conjunto));
+        var (ip, conjunto) = (
+            new IntentosAcceso(Guid.NewGuid(), "ip:10.0.0.1"),
+            new IntentosAcceso(Guid.NewGuid(), IntentosAcceso.Conjunto)
+        );
         Assert.Equal([false, false, false, false, true], Enumerable.Range(0, 5).Select(_ => ip.Fallar(Ahora)));
-        for (var i = 0; i < 5; i++) conjunto.Fallar(Ahora);
+        for (var i = 0; i < 5; i++)
+            conjunto.Fallar(Ahora);
         Assert.True(ip.Bloqueado(Ahora));
         Assert.False(conjunto.Bloqueado(Ahora));
         Assert.False(ip.Bloqueado(Ahora + IntentosAcceso.Duracion));
@@ -173,6 +184,33 @@ public class DominioTests
         proyecto.Proteger(prod, false);
         proyecto.Proteger(proyecto.Base, false);
         Assert.DoesNotContain(proyecto.Entornos, e => e.Protegido);
+    }
+
+    [Fact]
+    public void No_se_puede_quitar_a_quien_hace_falta_pero_lo_que_ya_faltaba_no_impide_otros_cambios()
+    {
+        var prod = new EntornoProtegido(Guid.NewGuid(), "p", "prod");
+        Usuario Persona(string nombre, bool esAdmin = false, bool edita = false)
+        {
+            var usuario = new Usuario(nombre, "hash", esAdmin, Ahora);
+            if (edita)
+                usuario.Conceder(prod.Id, Nivel.Editor);
+            return usuario;
+        }
+        Plantilla Con(params Usuario[] usuarios) => new(usuarios, [prod]);
+        var (jefa, ana, luis) = (Persona("jefa", esAdmin: true), Persona("ana", edita: true), Persona("luis"));
+
+        Con(jefa, ana).ComprobarDesde(Con(jefa, ana, luis));
+        Assert.Contains("p/prod", Assert.Throws<DominioException>(() => Con(jefa, luis).ComprobarDesde(Con(jefa, ana))).Message);
+        Assert.Contains(
+            "administrador",
+            Assert.Throws<DominioException>(() => Con(ana, Persona("eva", edita: true)).ComprobarDesde(Con(jefa, ana))).Message
+        );
+        Assert.Contains("dos personas", Assert.Throws<DominioException>(() => Con(jefa).ComprobarDesde(new Plantilla([jefa], []))).Message);
+        // Datos anteriores a esta comprobación: con un solo editor se puede seguir trabajando, pero no quitarlo.
+        Con(jefa, luis).ComprobarDesde(Con(jefa));
+        jefa.CambiarEstado(true, false);
+        Con(jefa, ana).ComprobarDesde(Con(jefa));
     }
 
     [Fact]

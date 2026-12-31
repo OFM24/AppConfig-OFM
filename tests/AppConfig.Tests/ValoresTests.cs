@@ -8,13 +8,20 @@ public class ValoresTests
     private static readonly Dictionary<string, string> Nada = [];
     private static readonly DateTime Ahora = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    private static (IReadOnlyDictionary<string, string?> Valores, IReadOnlyList<string> Problemas) Resolver(params (string Clave, string? Valor)[] valores) =>
-        Referencias.Resolver(valores.ToDictionary(v => v.Clave, v => (TipoEntrada.Texto, v.Valor), Entrada.Comparador));
+    private static (IReadOnlyDictionary<string, string?> Valores, IReadOnlyList<string> Problemas) Resolver(
+        params (string Clave, string? Valor)[] valores
+    ) => Referencias.Resolver(valores.ToDictionary(v => v.Clave, v => (TipoEntrada.Texto, v.Valor), Entrada.Comparador));
 
     [Fact]
     public void Las_referencias_se_encadenan_y_se_pueden_escapar()
     {
-        var (valores, problemas) = Resolver(("Host", "db"), ("Cadena", "Server=${host};Port=${Puerto}"), ("Puerto", "3306"), ("Todo", "<${Cadena}>"), ("Literal", "$${Host} ${con espacios} $5"));
+        var (valores, problemas) = Resolver(
+            ("Host", "db"),
+            ("Cadena", "Server=${host};Port=${Puerto}"),
+            ("Puerto", "3306"),
+            ("Todo", "<${Cadena}>"),
+            ("Literal", "$${Host} ${con espacios} $5")
+        );
         Assert.Empty(problemas);
         Assert.Equal("<Server=db;Port=3306>", valores["Todo"]);
         Assert.Equal("${Host} ${con espacios} $5", valores["Literal"]);
@@ -23,7 +30,14 @@ public class ValoresTests
     [Fact]
     public void Una_referencia_rota_o_circular_se_avisa_y_se_deja_escrita()
     {
-        var (valores, problemas) = Resolver(("A", "${B}"), ("B", "${A}"), ("C", "${NoExiste}"), ("D", "${D}"), ("Secreto", null), ("E", "${Secreto}"));
+        var (valores, problemas) = Resolver(
+            ("A", "${B}"),
+            ("B", "${A}"),
+            ("C", "${NoExiste}"),
+            ("D", "${D}"),
+            ("Secreto", null),
+            ("E", "${Secreto}")
+        );
         Assert.Equal("${NoExiste}", valores["C"]);
         Assert.Equal("${Secreto}", valores["E"]);
         Assert.Equal(3, problemas.Count);
@@ -33,7 +47,8 @@ public class ValoresTests
     public void Las_referencias_no_pueden_crecer_sin_limite()
     {
         var valores = new List<(string, string?)> { ("K0", new string('x', 1000)) };
-        for (var i = 1; i < 30; i++) valores.Add(($"K{i}", string.Concat(Enumerable.Repeat($"${{K{i - 1}}}", 10))));
+        for (var i = 1; i < 30; i++)
+            valores.Add(($"K{i}", string.Concat(Enumerable.Repeat($"${{K{i - 1}}}", 10))));
         var (resueltos, problemas) = Resolver([.. valores]);
         Assert.NotEmpty(problemas);
         Assert.All(resueltos.Values, v => Assert.True(v!.Length <= Referencias.ResultadoMaximo));
@@ -44,7 +59,8 @@ public class ValoresTests
         var reglas = new ReglasProyecto(Guid.NewGuid());
         reglas.Cambiar([regla], 0);
         var valores = new Dictionary<string, (TipoEntrada, string?)>(Entrada.Comparador);
-        if (valor is not null) valores["clave"] = (tipo, valor);
+        if (valor is not null)
+            valores["clave"] = (tipo, valor);
         return reglas.Incumplimientos(valores, true, new EsquemasJson().Cumple).ToList();
     }
 
@@ -54,7 +70,8 @@ public class ValoresTests
     [InlineData("1e1", true)]
     [InlineData("4.99", false)]
     [InlineData("11", false)]
-    public void Regla_de_rango(string valor, bool cumple) => Assert.Equal(cumple, Incumple(new("Clave", Minimo: 5, Maximo: 10), TipoEntrada.Numero, valor).Count == 0);
+    public void Regla_de_rango(string valor, bool cumple) =>
+        Assert.Equal(cumple, Incumple(new("Clave", Minimo: 5, Maximo: 10), TipoEntrada.Numero, valor).Count == 0);
 
     [Fact]
     public void Reglas_de_obligatoria_valores_y_esquema()
@@ -77,8 +94,10 @@ public class ValoresTests
     {
         var esquemas = new EsquemasJson();
         for (var i = 0; i < 2; i++) // Dos veces: el segundo no choca con el $id del primero.
-            if (valido) esquemas.Comprobar(esquema);
-            else Assert.Throws<DominioException>(() => esquemas.Comprobar(esquema));
+            if (valido)
+                esquemas.Comprobar(esquema);
+            else
+                Assert.Throws<DominioException>(() => esquemas.Comprobar(esquema));
     }
 
     private static string Flag(string valor) => Entrada.Crear("f", TipoEntrada.Flag, valor, (_, v) => v).Valor;

@@ -11,5 +11,7 @@ public class HasherPassword : IHasherPassword
     private readonly PasswordHasher<object> _hasher = new(Options.Create(new PasswordHasherOptions { IterationCount = 210_000 }));
 
     public string Hash(string password) => _hasher.HashPassword(SinUsuario, password);
-    public bool Verificar(string hash, string? password) => _hasher.VerifyHashedPassword(SinUsuario, hash, password ?? "") != PasswordVerificationResult.Failed;
+
+    public bool Verificar(string hash, string? password) =>
+        _hasher.VerifyHashedPassword(SinUsuario, hash, password ?? "") != PasswordVerificationResult.Failed;
 }

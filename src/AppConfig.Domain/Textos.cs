@@ -18,7 +18,9 @@ internal static partial class Textos
     public static string Obligatorio(string? texto, int maximo, string campo)
     {
         var valor = (texto ?? "").Trim();
-        return valor.Length > 0 && valor.Length <= maximo ? valor : throw new DominioException($"{campo}: es obligatorio (máximo {maximo} caracteres).");
+        return valor.Length > 0 && valor.Length <= maximo
+            ? valor
+            : throw new DominioException($"{campo}: es obligatorio (máximo {maximo} caracteres).");
     }
 
     public static string? Opcional(string? texto, int maximo, string campo) =>
