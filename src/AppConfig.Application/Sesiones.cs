@@ -63,7 +63,11 @@ public class Sesiones(
             return null;
         }
         accesos.OlvidarIntentos(usuario.Id, [origenes[0]]);
-        return await ConcederAsync(usuario, conocido is not null, "sesion.iniciada", ct);
+        var passwordVerificada = usuario.PasswordHash;
+        return await ConcederAsync(usuario, conocido is not null, "sesion.iniciada", SigueIgualAsync, ct);
+
+        async Task<bool> SigueIgualAsync() =>
+            await usuarios.EstadoVigenteAsync(usuario.Id, ct) is { Activo: true } estado && estado.PasswordHash == passwordVerificada;
     }
 
     /// <summary>Entra con la identidad que ha confirmado el SSO. Si la cuenta tiene segundo factor, se pide también.</summary>
@@ -77,6 +81,7 @@ public class Sesiones(
     )
     {
         var usuario = await usuarios.BuscarPorSsoAsync(ssoId, ct);
+        var esNuevo = usuario is null;
         if (usuario is null)
         {
             // No se vincula por el nombre: quien se registre en el SSO como "admin" se quedaría con la cuenta de aquí.
@@ -91,7 +96,12 @@ public class Sesiones(
         }
         if (!usuario.Activo)
             throw new AccesoDenegadoException("La cuenta está desactivada.");
-        return await ConcederAsync(usuario, await ConocidoAsync(usuario, dispositivo, ct) is not null, "sesion.iniciada-sso", ct);
+        var conocido = await ConocidoAsync(usuario, dispositivo, ct) is not null;
+        return await ConcederAsync(usuario, conocido, "sesion.iniciada-sso", SigueActivaAsync, ct)
+            ?? throw new AccesoDenegadoException("La cuenta está desactivada.");
+
+        // Aquí la contraseña no cuenta. Y una cuenta que se crea ahora todavía no está en la base de datos.
+        async Task<bool> SigueActivaAsync() => esNuevo || await usuarios.EstadoVigenteAsync(usuario.Id, ct) is { Activo: true };
     }
 
     /// <summary>Segundo paso: un código de la aplicación o uno de recuperación. Null si no es válido.</summary>
@@ -111,7 +121,11 @@ public class Sesiones(
         if (!await segundoFactor.ComprobarAsync(usuario, codigo, ct))
             return null;
         sesiones.Cerrar(sesion.Hash);
-        return await AbrirAsync(usuario, await ConocidoAsync(usuario, dispositivo, ct) is not null, "sesion.iniciada", ct);
+        var conocido = await ConocidoAsync(usuario, dispositivo, ct) is not null;
+        return await AbrirAsync(usuario, conocido, "sesion.iniciada", SiguePendienteAsync, ct);
+
+        // Cambiar la contraseña, desactivar la cuenta o restablecer el segundo factor cierra también las pendientes.
+        async Task<bool> SiguePendienteAsync() => await sesiones.BuscarPorHashAsync(sesion.Hash, ct) is not null;
     }
 
     public async Task<Usuario?> ValidarAsync(string valor, CancellationToken ct = default)
@@ -127,17 +141,31 @@ public class Sesiones(
         await trabajo.GuardarAsync(ct);
     }
 
-    private async Task<AccesoConcedido> ConcederAsync(Usuario usuario, bool conocido, string accion, CancellationToken ct)
+    /// <param name="sigueValiendo">Lo que permitía entrar, comprobado otra vez al guardar.</param>
+    /// <returns>Null si ha dejado de valer mientras tanto.</returns>
+    private async Task<AccesoConcedido?> ConcederAsync(
+        Usuario usuario,
+        bool conocido,
+        string accion,
+        Func<Task<bool>> sigueValiendo,
+        CancellationToken ct
+    )
     {
         if (!usuario.TieneSegundoFactor)
-            return await AbrirAsync(usuario, conocido, accion, ct);
+            return await AbrirAsync(usuario, conocido, accion, sigueValiendo, ct);
         var (sesion, valor) = Sesion.AbrirPendiente(usuario.Id, reloj.Ahora());
         sesiones.Agregar(sesion);
-        await trabajo.GuardarAsync(ct);
-        return new(valor, usuario, true, null);
+        return await GuardarSiSigueAsync(usuario, sigueValiendo, ct) ? new(valor, usuario, true, null) : null;
     }
 
-    private async Task<AccesoConcedido> AbrirAsync(Usuario usuario, bool conocido, string accion, CancellationToken ct)
+    /// <inheritdoc cref="ConcederAsync"/>
+    private async Task<AccesoConcedido?> AbrirAsync(
+        Usuario usuario,
+        bool conocido,
+        string accion,
+        Func<Task<bool>> sigueValiendo,
+        CancellationToken ct
+    )
     {
         var ahora = reloj.Ahora();
         await sesiones.BorrarCaducadasAsync(ahora, ct);
@@ -150,8 +178,31 @@ public class Sesiones(
             accesos.Agregar(nuevo);
         }
         auditoria.Agregar(new(usuario.Nombre, accion, null, null, ahora));
-        await trabajo.GuardarAsync(ct);
-        return new(valor, usuario, false, recordar);
+        return await GuardarSiSigueAsync(usuario, sigueValiendo, ct) ? new(valor, usuario, false, recordar) : null;
+    }
+
+    /// <summary>
+    /// Quien cambia la contraseña o desactiva la cuenta cierra las sesiones que hay en ese momento. Con la cuenta bloqueada, esta se abre antes, y
+    /// la cierra, o después, y aquí se ve el cambio.
+    /// </summary>
+    private async Task<bool> GuardarSiSigueAsync(Usuario usuario, Func<Task<bool>> sigueValiendo, CancellationToken ct)
+    {
+        var sigue = false;
+        await trabajo.EnExclusivaAsync(
+            Cerrojo.Cuenta(usuario.Id),
+            async () =>
+            {
+                sigue = await sigueValiendo();
+                if (sigue)
+                    await trabajo.GuardarAsync(ct);
+            },
+            ct
+        );
+        if (sigue)
+            return true;
+        trabajo.Olvidar();
+        await FalloAsync(usuario.Nombre, "La cuenta ha cambiado mientras entraba", ct);
+        return false;
     }
 
     private async Task<Dispositivo?> ConocidoAsync(Usuario usuario, string? valor, CancellationToken ct)

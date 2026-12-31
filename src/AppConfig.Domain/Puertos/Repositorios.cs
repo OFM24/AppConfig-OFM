@@ -76,11 +76,16 @@ public interface IConfiguracionRepository
 
 public sealed record ResumenVersion(int Numero, string Autor, string? Comentario, DateTime Fecha);
 
+/// <summary>Lo que tiene que seguir igual para abrir una sesión con lo que se ha comprobado.</summary>
+public sealed record EstadoCuenta(bool Activo, string PasswordHash);
+
 public interface IUsuarioRepository
 {
     void Agregar(Usuario usuario);
     Task<Usuario?> ObtenerAsync(Guid id, CancellationToken ct = default);
 
+    /// <summary>Sin seguimiento: tal como está ahora en la base de datos.</summary>
+    Task<EstadoCuenta?> EstadoVigenteAsync(Guid id, CancellationToken ct = default);
     Task<Usuario?> BuscarPorNombreAsync(string nombre, CancellationToken ct = default);
     Task<Usuario?> BuscarPorSsoAsync(string ssoId, CancellationToken ct = default);
 

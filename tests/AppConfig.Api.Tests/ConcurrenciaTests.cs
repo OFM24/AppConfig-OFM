@@ -173,6 +173,47 @@ public class ConcurrenciaTests(ApiFactory api)
         Assert.Equal([HttpStatusCode.OK], estados);
     }
 
+    [Theory]
+    [InlineData("PasswordHash = 'otra'")]
+    [InlineData("Activo = 0")]
+    public async Task No_se_entra_con_lo_que_deja_de_valer_mientras_se_comprueba(string cambio)
+    {
+        var (dueno, id) = await api.UsuarioAsync(await api.EntrarAsync());
+        var nombre = (await dueno.LeerAsync("/api/sesion"))["nombre"]!.GetValue<string>();
+        var otro = api.Anonimo();
+
+        var estados = await ALaVezAsync(
+            $"SELECT Id FROM usuarios WHERE Id = '{id}' FOR UPDATE",
+            $"UPDATE usuarios SET {cambio} WHERE Id = '{id}'; DELETE FROM sesiones WHERE UsuarioId = '{id}'",
+            () => otro.PostAsJsonAsync("/api/sesion", new { usuario = nombre, password = Password })
+        );
+
+        Assert.Equal([HttpStatusCode.Unauthorized], estados);
+        await using var conexion = await api.ConexionAsync();
+        await using var abiertas = new MySqlCommand($"SELECT COUNT(*) FROM sesiones WHERE UsuarioId = '{id}'", conexion);
+        Assert.Equal(0L, await abiertas.ExecuteScalarAsync());
+    }
+
+    [Fact]
+    public async Task El_segundo_paso_no_abre_la_sesion_si_se_cierran_todas_mientras_se_comprueba_el_codigo()
+    {
+        var (dueno, id) = await api.UsuarioAsync(await api.EntrarAsync());
+        var nombre = (await dueno.LeerAsync("/api/sesion"))["nombre"]!.GetValue<string>();
+        var secreto = (await (await dueno.PostAsync("/api/cuenta/2fa", null)).JsonAsync())["secreto"]!.GetValue<string>();
+        var anterior = Totp.Codigo(secreto, DateTime.UtcNow.AddSeconds(-30));
+        (await dueno.PostAsJsonAsync("/api/cuenta/2fa/activar", new { valor = anterior })).EnsureSuccessStatusCode();
+        var otro = await api.EntrarAsync(nombre, Password);
+
+        var estados = await ALaVezAsync(
+            $"SELECT Id FROM usuarios WHERE Id = '{id}' FOR UPDATE",
+            $"UPDATE usuarios SET PasswordHash = 'otra' WHERE Id = '{id}'; DELETE FROM sesiones WHERE UsuarioId = '{id}'",
+            () => otro.PostAsJsonAsync("/api/sesion/codigo", new { valor = Totp.Codigo(secreto, DateTime.UtcNow) })
+        );
+
+        Assert.Equal([HttpStatusCode.Unauthorized], estados);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await otro.GetAsync("/api/sesion")).StatusCode);
+    }
+
     [Fact]
     public async Task Si_no_se_pueden_cerrar_las_sesiones_tampoco_se_guarda_el_cambio_que_las_cierra()
     {

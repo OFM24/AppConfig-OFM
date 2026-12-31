@@ -73,6 +73,9 @@ public class UsuarioRepository(AppConfigDbContext db) : IUsuarioRepository
 
     public Task<Usuario?> ObtenerAsync(Guid id, CancellationToken ct = default) => db.Usuarios.SingleOrDefaultAsync(u => u.Id == id, ct);
 
+    public Task<EstadoCuenta?> EstadoVigenteAsync(Guid id, CancellationToken ct = default) =>
+        db.Usuarios.Where(u => u.Id == id).Select(u => new EstadoCuenta(u.Activo, u.PasswordHash)).SingleOrDefaultAsync(ct);
+
     public Task<Usuario?> BuscarPorNombreAsync(string nombre, CancellationToken ct = default) =>
         db.Usuarios.SingleOrDefaultAsync(u => u.Nombre == nombre, ct);
 
