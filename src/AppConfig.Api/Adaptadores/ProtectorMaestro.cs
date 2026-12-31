@@ -10,12 +10,21 @@ namespace AppConfig.Api.Adaptadores;
 /// </summary>
 public class ProtectorMaestro(byte[] clave) : IDataProtectionProvider, IDataProtector
 {
-    private const int Nonce = 12, Tag = 16;
+    private const int Nonce = 12,
+        Tag = 16;
 
     public static ProtectorMaestro Crear(string claveMaestraBase64) =>
-        new(HKDF.DeriveKey(HashAlgorithmName.SHA256, Convert.FromBase64String(claveMaestraBase64), 32, info: "appconfig-navegador-v1"u8.ToArray()));
+        new(
+            HKDF.DeriveKey(
+                HashAlgorithmName.SHA256,
+                Convert.FromBase64String(claveMaestraBase64),
+                32,
+                info: "appconfig-navegador-v1"u8.ToArray()
+            )
+        );
 
-    public IDataProtector CreateProtector(string proposito) => new ProtectorMaestro(HMACSHA256.HashData(clave, Encoding.UTF8.GetBytes(proposito)));
+    public IDataProtector CreateProtector(string proposito) =>
+        new ProtectorMaestro(HMACSHA256.HashData(clave, Encoding.UTF8.GetBytes(proposito)));
 
     public byte[] Protect(byte[] claro)
     {
@@ -28,7 +37,8 @@ public class ProtectorMaestro(byte[] clave) : IDataProtectionProvider, IDataProt
 
     public byte[] Unprotect(byte[] datos)
     {
-        if (datos.Length < Nonce + Tag) throw new CryptographicException("Dato protegido incompleto.");
+        if (datos.Length < Nonce + Tag)
+            throw new CryptographicException("Dato protegido incompleto.");
         var claro = new byte[datos.Length - Nonce - Tag];
         using var aes = new AesGcm(clave, Tag);
         aes.Decrypt(datos.AsSpan(0, Nonce), datos.AsSpan(Nonce + Tag), datos.AsSpan(Nonce, Tag), claro);

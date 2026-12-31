@@ -14,19 +14,26 @@ public sealed record Plantilla(IReadOnlyList<Usuario> Usuarios, IReadOnlyList<En
     /// <summary>Comprueba que un cambio no deje a nadie sin quien haga falta. Lo que ya estuviera mal no impide otros cambios.</summary>
     public void ComprobarDesde(Plantilla anterior)
     {
-        if (Administradores == 0 && anterior.Administradores > 0) throw new DominioException("Debe quedar al menos un administrador activo.");
+        if (Administradores == 0 && anterior.Administradores > 0)
+            throw new DominioException("Debe quedar al menos un administrador activo.");
         foreach (var entorno in Protegidos)
         {
             var editores = Editores(entorno);
-            if (editores >= EditoresMinimo) continue;
+            if (editores >= EditoresMinimo)
+                continue;
             if (!anterior.Protegidos.Any(p => p.Id == entorno.Id))
-                throw new DominioException($"Hacen falta al menos dos personas que puedan editar '{entorno.Nombre}': una propone y otra aprueba.");
+                throw new DominioException(
+                    $"Hacen falta al menos dos personas que puedan editar '{entorno.Nombre}': una propone y otra aprueba."
+                );
             if (editores < anterior.Editores(entorno))
-                throw new DominioException($"'{entorno.Proyecto}/{entorno.Nombre}' exige aprobación y se quedaría con menos de dos personas que "
-                    + "puedan editarlo. Da antes permiso a otra o deja de exigir aprobación.");
+                throw new DominioException(
+                    $"'{entorno.Proyecto}/{entorno.Nombre}' exige aprobación y se quedaría con menos de dos personas que "
+                        + "puedan editarlo. Da antes permiso a otra o deja de exigir aprobación."
+                );
         }
     }
 
     private int Administradores => Usuarios.Count(u => u is { Activo: true, EsAdmin: true });
+
     private int Editores(EntornoProtegido entorno) => Usuarios.Count(u => u.Activo && u.NivelEn(entorno.Id) == Nivel.Editor);
 }

@@ -5,24 +5,60 @@ namespace AppConfig.Application;
 
 /// <param name="Mia">La persona que pregunta es su responsable: puede retirarla, pero no aprobarla.</param>
 /// <param name="Cambios">Respecto a lo vigente ahora mismo.</param>
-public sealed record PropuestaVisible(Guid Id, string Autor, string? Comentario, DateTime Fecha, EstadoPropuesta Estado, string? Revisor, DateTime? FechaRevision, bool Mia, IReadOnlyList<DiferenciaVisible>? Cambios);
+public sealed record PropuestaVisible(
+    Guid Id,
+    string Autor,
+    string? Comentario,
+    DateTime Fecha,
+    EstadoPropuesta Estado,
+    string? Revisor,
+    DateTime? FechaRevision,
+    bool Mia,
+    IReadOnlyList<DiferenciaVisible>? Cambios
+);
 
-public class GestionPropuestas(Acceso acceso, IPropuestaRepository propuestas, IConfiguracionRepository configuraciones, IAuditoriaRepository auditoria,
-    IUnidadTrabajo trabajo, Publicador publicador, TimeProvider reloj)
+public class GestionPropuestas(
+    Acceso acceso,
+    IPropuestaRepository propuestas,
+    IConfiguracionRepository configuraciones,
+    IAuditoriaRepository auditoria,
+    IUnidadTrabajo trabajo,
+    Publicador publicador,
+    TimeProvider reloj
+)
 {
     public const int Maximo = 50;
 
-    public async Task<IReadOnlyList<PropuestaVisible>> ListarAsync(Guid actor, string proyecto, string entorno, CancellationToken ct = default)
+    public async Task<IReadOnlyList<PropuestaVisible>> ListarAsync(
+        Guid actor,
+        string proyecto,
+        string entorno,
+        CancellationToken ct = default
+    )
     {
         var contexto = await acceso.EntornoAsync(actor, proyecto, entorno, Nivel.Lector, ct);
-        var vigente = (await configuraciones.ObtenerAsync([contexto.Entorno.Id], ct)).Single().Entradas.ToDictionary(e => e.Clave, Entrada.Comparador);
+        var vigente = (await configuraciones.ObtenerAsync([contexto.Entorno.Id], ct))
+            .Single()
+            .Entradas.ToDictionary(e => e.Clave, Entrada.Comparador);
         return (await propuestas.ListarAsync([contexto.Entorno.Id], false, Maximo, ct)).Select(Ver).ToList();
 
-        PropuestaVisible Ver(Propuesta p) => new(p.Id, p.Autor, p.Comentario, p.Fecha, p.Estado, p.Revisor, p.FechaRevision,
-            p.EsDe(contexto.Usuario.Nombre), p.Estado == EstadoPropuesta.Pendiente ? Diferencias(p) : null);
+        PropuestaVisible Ver(Propuesta p) =>
+            new(
+                p.Id,
+                p.Autor,
+                p.Comentario,
+                p.Fecha,
+                p.Estado,
+                p.Revisor,
+                p.FechaRevision,
+                p.EsDe(contexto.Usuario.Nombre),
+                p.Estado == EstadoPropuesta.Pendiente ? Diferencias(p) : null
+            );
 
         List<DiferenciaVisible> Diferencias(Propuesta p) =>
-            p.Cambios.Select(c => GestionConfiguracion.Mostrar(new Diferencia(c.Clave, vigente.GetValueOrDefault(c.Clave), c.Entrada))).ToList();
+            p
+                .Cambios.Select(c => GestionConfiguracion.Mostrar(new Diferencia(c.Clave, vigente.GetValueOrDefault(c.Clave), c.Entrada)))
+                .ToList();
     }
 
     /// <summary>La publica. Devuelve el número de versión.</summary>

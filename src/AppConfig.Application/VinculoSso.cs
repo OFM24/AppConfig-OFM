@@ -4,7 +4,13 @@ using AppConfig.Domain.Puertos;
 namespace AppConfig.Application;
 
 /// <summary>Une la cuenta de una persona con su usuario del SSO. Siempre lo pide ella, con la sesión abierta.</summary>
-public class VinculoSso(Acceso acceso, IUsuarioRepository usuarios, IAuditoriaRepository auditoria, IUnidadTrabajo trabajo, TimeProvider reloj)
+public class VinculoSso(
+    Acceso acceso,
+    IUsuarioRepository usuarios,
+    IAuditoriaRepository auditoria,
+    IUnidadTrabajo trabajo,
+    TimeProvider reloj
+)
 {
     public async Task VincularAsync(Guid actor, string ssoId, CancellationToken ct = default)
     {

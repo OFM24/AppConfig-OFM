@@ -26,8 +26,18 @@ public static class ConsumoEndpoints
         var grupo = app.MapGroup("/api/v1/config");
         grupo.MapGet("/", ObtenerAsync).RequireAuthorization(Esquemas.ApiKey);
         grupo.MapGet("/stream", EscucharAsync).RequireAuthorization(Esquemas.ApiKeyFlags); // Solo avisa: no lleva valores.
-        grupo.MapPost("/", async (Publicacion p, HttpContext http, ConsumirConfiguracion casos) =>
-            await casos.PublicarAsync(http.User.Entorno(), http.User.Id(), p.VersionEsperada, p.Cambios, p.Comentario, http.RequestAborted)).RequireAuthorization(Esquemas.ApiKeyEscritura);
+        grupo
+            .MapPost("/", async (Publicacion p, HttpContext http, ConsumirConfiguracion casos) =>
+                await casos.PublicarAsync(
+                    http.User.Entorno(),
+                    http.User.Id(),
+                    p.VersionEsperada,
+                    p.Cambios,
+                    p.Comentario,
+                    http.RequestAborted
+                )
+            )
+            .RequireAuthorization(Esquemas.ApiKeyEscritura);
     }
 
     private static async Task<IResult> ObtenerAsync(HttpContext http, ConsumirConfiguracion casos)
@@ -35,25 +45,40 @@ public static class ConsumoEndpoints
         var entorno = http.User.Entorno();
         var (_, etiqueta) = await casos.EstadoAsync(entorno, http.RequestAborted);
         http.Response.Headers.CacheControl = "private, no-cache"; // Se puede guardar, pero hay que preguntar antes de usarla.
-        if (http.User.FindFirst(System.Security.Claims.ClaimTypes.Expiration)?.Value is { Length: > 0 } expira) http.Response.Headers[CabeceraCaducidad] = expira;
+        if (http.User.FindFirst(System.Security.Claims.ClaimTypes.Expiration)?.Value is { Length: > 0 } expira)
+            http.Response.Headers[CabeceraCaducidad] = expira;
         http.Response.Headers.Vary = "X-Api-Key, Authorization";
-        if (http.Request.GetTypedHeaders().IfNoneMatch.Any(e => e.Compare(new EntityTagHeaderValue($"\"{etiqueta}\""), useStrongComparison: false) || e.Equals(EntityTagHeaderValue.Any)))
+        if (
+            http
+                .Request.GetTypedHeaders()
+                .IfNoneMatch.Any(e =>
+                    e.Compare(new EntityTagHeaderValue($"\"{etiqueta}\""), useStrongComparison: false) || e.Equals(EntityTagHeaderValue.Any)
+                )
+        )
         {
             http.Response.Headers.ETag = $"\"{etiqueta}\"";
             return Results.StatusCode(StatusCodes.Status304NotModified);
         }
         var configuracion = await casos.ObtenerAsync(entorno, http.User.Id(), http.RequestAborted);
         http.Response.Headers.ETag = $"\"{configuracion.Etiqueta}\"";
-        return Results.Json(new
-        {
-            configuracion.Proyecto, configuracion.Entorno,
-            Valores = Objeto(configuracion.Valores.Where(v => v.Tipo != TipoEntrada.Flag)),
-            Flags = Objeto(configuracion.Valores.Where(v => v.Tipo == TipoEntrada.Flag))
-        });
+        return Results.Json(
+            new
+            {
+                configuracion.Proyecto,
+                configuracion.Entorno,
+                Valores = Objeto(configuracion.Valores.Where(v => v.Tipo != TipoEntrada.Flag)),
+                Flags = Objeto(configuracion.Valores.Where(v => v.Tipo == TipoEntrada.Flag)),
+            }
+        );
     }
 
     /// <summary>Server-Sent Events. Avisa de que hay cambios, sin incluirlos: la aplicación los pide después con su ETag.</summary>
-    private static async Task EscucharAsync(HttpContext http, IServiceScopeFactory ambitos, INotificadorCambios notificador, IHostApplicationLifetime vida)
+    private static async Task EscucharAsync(
+        HttpContext http,
+        IServiceScopeFactory ambitos,
+        INotificadorCambios notificador,
+        IHostApplicationLifetime vida
+    )
     {
         using var fin = CancellationTokenSource.CreateLinkedTokenSource(http.RequestAborted, vida.ApplicationStopping);
         var (entorno, key) = (http.User.Entorno(), http.User.Id());
@@ -72,15 +97,21 @@ public static class ConsumoEndpoints
                 await using (var ambito = ambitos.CreateAsyncScope())
                 {
                     var casos = ambito.ServiceProvider.GetRequiredService<ConsumirConfiguracion>();
-                    if (!await casos.SigueVigenteAsync(key, fin.Token)) return;
+                    if (!await casos.SigueVigenteAsync(key, fin.Token))
+                        return;
                     (proyecto, etiqueta) = await casos.EstadoAsync(entorno, fin.Token);
                 }
-                if (etiqueta != enviada) await http.Response.WriteAsync($"event: cambio\ndata: {{\"etag\":\"{etiqueta}\"}}\n\n", fin.Token);
-                else await http.Response.WriteAsync(": latido\n\n", fin.Token);
+                if (etiqueta != enviada)
+                    await http.Response.WriteAsync($"event: cambio\ndata: {{\"etag\":\"{etiqueta}\"}}\n\n", fin.Token);
+                else
+                    await http.Response.WriteAsync(": latido\n\n", fin.Token);
                 enviada = etiqueta;
                 await http.Response.Body.FlushAsync(fin.Token);
                 // La primera vuelta aún no sabía qué proyecto escuchar: se repite enseguida para no perder nada entre medias.
-                try { await aviso.WaitAsync(Latido, fin.Token); }
+                try
+                {
+                    await aviso.WaitAsync(Latido, fin.Token);
+                }
                 catch (TimeoutException) { }
             }
         }
@@ -88,12 +119,14 @@ public static class ConsumoEndpoints
         catch (NoEncontradoException) { } // Han borrado el proyecto.
     }
 
-    private static JsonObject Objeto(IEnumerable<ValorResuelto> valores) => new(valores.Select(v => KeyValuePair.Create(v.Clave, Valor(v))));
+    private static JsonObject Objeto(IEnumerable<ValorResuelto> valores) =>
+        new(valores.Select(v => KeyValuePair.Create(v.Clave, Valor(v))));
 
-    private static JsonNode? Valor(ValorResuelto v) => v.Tipo switch
-    {
-        TipoEntrada.Texto or TipoEntrada.Secreto => JsonValue.Create(v.Valor),
-        TipoEntrada.Flag => JsonValue.Create(ConsumirConfiguracion.ParaTodos(v)),
-        _ => JsonNode.Parse(v.Valor)
-    };
+    private static JsonNode? Valor(ValorResuelto v) =>
+        v.Tipo switch
+        {
+            TipoEntrada.Texto or TipoEntrada.Secreto => JsonValue.Create(v.Valor),
+            TipoEntrada.Flag => JsonValue.Create(ConsumirConfiguracion.ParaTodos(v)),
+            _ => JsonNode.Parse(v.Valor),
+        };
 }

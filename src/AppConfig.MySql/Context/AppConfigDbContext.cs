@@ -37,34 +37,48 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
     {
         try
         {
-            if (Database.CurrentTransaction is not null) await EscribirAsync(ct); // La confirma EnExclusivaAsync.
-            else if (_alGuardar.Count == 0) await SaveChangesAsync(ct);
-            else await EnTransaccionAsync(() => EscribirAsync(ct), ct);
+            if (Database.CurrentTransaction is not null)
+                await EscribirAsync(ct); // La confirma EnExclusivaAsync.
+            else if (_alGuardar.Count == 0)
+                await SaveChangesAsync(ct);
+            else
+                await EnTransaccionAsync(() => EscribirAsync(ct), ct);
         }
-        catch (DbUpdateConcurrencyException ex) { throw new ConflictoException("Otra persona ha hecho un cambio a la vez. Recarga y vuelve a intentarlo.", ex); }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new ConflictoException("Otra persona ha hecho un cambio a la vez. Recarga y vuelve a intentarlo.", ex);
+        }
         catch (DbUpdateException ex) when (ex.InnerException is MySqlException { ErrorCode: MySqlErrorCode.DuplicateKeyEntry })
         {
             throw new ConflictoException("Ya existe, o se acaba de crear a la vez. Recarga y vuelve a intentarlo.", ex);
         }
     }
 
-    public Task EnExclusivaAsync(Cerrojo cerrojo, Func<Task> accion, CancellationToken ct = default) => EnTransaccionAsync(async () =>
-    {
-        // Es lo primero de la transacción: lo que se lea después ya incluye lo que guardó quien tenía el cerrojo.
-        if (cerrojo.ProyectoId is { } proyecto) await Database.ExecuteSqlAsync($"SELECT Id FROM proyectos WHERE Id = {proyecto} FOR UPDATE", ct);
-        else await Database.ExecuteSqlAsync($"SELECT Id FROM usuarios ORDER BY Id FOR UPDATE", ct);
-        await accion();
-    }, ct);
+    public Task EnExclusivaAsync(Cerrojo cerrojo, Func<Task> accion, CancellationToken ct = default) =>
+        EnTransaccionAsync(
+            async () =>
+            {
+                // Es lo primero de la transacción: lo que se lea después ya incluye lo que guardó quien tenía el cerrojo.
+                if (cerrojo.ProyectoId is { } proyecto)
+                    await Database.ExecuteSqlAsync($"SELECT Id FROM proyectos WHERE Id = {proyecto} FOR UPDATE", ct);
+                else
+                    await Database.ExecuteSqlAsync($"SELECT Id FROM usuarios ORDER BY Id FOR UPDATE", ct);
+                await accion();
+            },
+            ct
+        );
 
     /// <summary>Los cambios siguen pendientes hasta confirmar: si se corta la conexión, se repite la transacción entera.</summary>
     private async Task EnTransaccionAsync(Func<Task> accion, CancellationToken ct)
     {
-        await Database.CreateExecutionStrategy().ExecuteAsync(async () =>
-        {
-            await using var transaccion = await Database.BeginTransactionAsync(ct);
-            await accion();
-            await transaccion.CommitAsync(ct);
-        });
+        await Database
+            .CreateExecutionStrategy()
+            .ExecuteAsync(async () =>
+            {
+                await using var transaccion = await Database.BeginTransactionAsync(ct);
+                await accion();
+                await transaccion.CommitAsync(ct);
+            });
         ChangeTracker.AcceptAllChanges();
         _alGuardar.Clear();
     }
@@ -72,10 +86,12 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
     private async Task EscribirAsync(CancellationToken ct)
     {
         await SaveChangesAsync(acceptAllChangesOnSuccess: false, ct);
-        foreach (var orden in _alGuardar) await orden(ct);
+        foreach (var orden in _alGuardar)
+            await orden(ct);
     }
 
-    protected override void ConfigureConventions(ModelConfigurationBuilder builder) => builder.Properties<DateTime>().HaveConversion<UtcConverter>();
+    protected override void ConfigureConventions(ModelConfigurationBuilder builder) =>
+        builder.Properties<DateTime>().HaveConversion<UtcConverter>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -170,13 +186,21 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
         model.Entity<Lectura>(e =>
         {
             e.ToTable("lecturas");
-            e.HasKey(x => new { x.ApiKeyId, x.VersionBase, x.Version, x.Ip });
+            e.HasKey(x => new
+            {
+                x.ApiKeyId,
+                x.VersionBase,
+                x.Version,
+                x.Ip,
+            });
         });
         model.Entity<RegistroAuditoria>().ToTable("auditoria");
     }
 
     /// <summary>MySQL no guarda la zona horaria: se escribe en UTC y se marca como UTC al leer.</summary>
-    private sealed class UtcConverter() : ValueConverter<DateTime, DateTime>(
-        v => v.Kind == DateTimeKind.Local ? v.ToUniversalTime() : v,
-        v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+    private sealed class UtcConverter()
+        : ValueConverter<DateTime, DateTime>(
+            v => v.Kind == DateTimeKind.Local ? v.ToUniversalTime() : v,
+            v => DateTime.SpecifyKind(v, DateTimeKind.Utc)
+        );
 }

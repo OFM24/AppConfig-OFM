@@ -10,7 +10,8 @@ public class NotificadorCambios : INotificadorCambios
 
     public void Avisar(Guid proyectoId)
     {
-        if (_esperas.TryRemove(proyectoId, out var espera)) espera.SetResult();
+        if (_esperas.TryRemove(proyectoId, out var espera))
+            espera.SetResult();
     }
 
     public Task EsperarAsync(Guid proyectoId) =>

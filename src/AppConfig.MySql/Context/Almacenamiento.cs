@@ -24,18 +24,23 @@ internal static class Almacenamiento
         decimal? Minimo,
         decimal? Maximo,
         IReadOnlyList<string>? Valores,
-        string? Esquema);
+        string? Esquema
+    );
 
-    public static void ComoJson(this PropertyBuilder<IReadOnlyList<Entrada>> propiedad) => ComoJson(propiedad, v => Escribir(v), v => LeerEntradas(v));
+    public static void ComoJson(this PropertyBuilder<IReadOnlyList<Entrada>> propiedad) =>
+        ComoJson(propiedad, v => Escribir(v), v => LeerEntradas(v));
 
-    public static void ComoJson(this PropertyBuilder<IReadOnlyList<Cambio>> propiedad) => ComoJson(propiedad, v => Escribir(v), v => LeerCambios(v));
+    public static void ComoJson(this PropertyBuilder<IReadOnlyList<Cambio>> propiedad) =>
+        ComoJson(propiedad, v => Escribir(v), v => LeerCambios(v));
 
-    public static void ComoJson(this PropertyBuilder<IReadOnlyList<Regla>> propiedad) => ComoJson(propiedad, v => Escribir(v), v => LeerReglas(v));
+    public static void ComoJson(this PropertyBuilder<IReadOnlyList<Regla>> propiedad) =>
+        ComoJson(propiedad, v => Escribir(v), v => LeerReglas(v));
 
     private static void ComoJson<T>(
         PropertyBuilder<IReadOnlyList<T>> propiedad,
         Expression<Func<IReadOnlyList<T>, string>> escribir,
-        Expression<Func<string, IReadOnlyList<T>>> leer)
+        Expression<Func<string, IReadOnlyList<T>>> leer
+    )
     {
         // Las listas no se modifican: no hace falta copiarlas para saber si han cambiado.
         var comparador = new ValueComparer<IReadOnlyList<T>>((a, b) => a!.SequenceEqual(b!), v => v.Count, v => v);

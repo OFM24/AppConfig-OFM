@@ -8,8 +8,17 @@ namespace AppConfig.Application;
 /// <param name="Dispositivo">Valor nuevo que debe recordar el navegador, si aún no era conocido.</param>
 public sealed record AccesoConcedido(string Valor, Usuario Usuario, bool Pendiente, string? Dispositivo);
 
-public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, IAccesoRepository accesos, IAuditoriaRepository auditoria, IHasherPassword hasher,
-    SegundoFactor segundoFactor, IOrigenPeticion origen, IUnidadTrabajo trabajo, TimeProvider reloj)
+public class Sesiones(
+    IUsuarioRepository usuarios,
+    ISesionRepository sesiones,
+    IAccesoRepository accesos,
+    IAuditoriaRepository auditoria,
+    IHasherPassword hasher,
+    SegundoFactor segundoFactor,
+    IOrigenPeticion origen,
+    IUnidadTrabajo trabajo,
+    TimeProvider reloj
+)
 {
     private static string? _hashFicticio;
 
@@ -33,7 +42,8 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
         var conocido = await ConocidoAsync(usuario, dispositivo, ct);
         string[] origenes = conocido is null ? ["ip:" + origen.Ip, IntentosAcceso.Conjunto] : ["nav:" + conocido.Hash];
         var intentos = new List<IntentosAcceso>();
-        foreach (var o in origenes) intentos.Add(await IntentosAsync(usuario, o, ct));
+        foreach (var o in origenes)
+            intentos.Add(await IntentosAsync(usuario, o, ct));
         if (intentos.Any(i => i.Bloqueado(ahora)))
         {
             await FalloAsync(usuario.Nombre, "Bloqueado por fallos anteriores", ct);
@@ -58,35 +68,56 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
 
     /// <summary>Entra con la identidad que ha confirmado el SSO. Si la cuenta tiene segundo factor, se pide también.</summary>
     /// <param name="crear">Crear la cuenta si no existe. Nace sin ningún permiso.</param>
-    public async Task<AccesoConcedido> IniciarSsoAsync(string ssoId, string? nombre, bool crear, string? dispositivo, CancellationToken ct = default)
+    public async Task<AccesoConcedido> IniciarSsoAsync(
+        string ssoId,
+        string? nombre,
+        bool crear,
+        string? dispositivo,
+        CancellationToken ct = default
+    )
     {
         var usuario = await usuarios.BuscarPorSsoAsync(ssoId, ct);
         if (usuario is null)
         {
             // No se vincula por el nombre: quien se registre en el SSO como "admin" se quedaría con la cuenta de aquí.
-            if (!crear) throw new AccesoDenegadoException("Tu usuario del SSO no está vinculado a ninguna cuenta. Entra con tu contraseña y vincúlalo en Mi cuenta.");
+            if (!crear)
+                throw new AccesoDenegadoException(
+                    "Tu usuario del SSO no está vinculado a ninguna cuenta. Entra con tu contraseña y vincúlalo en Mi cuenta."
+                );
             usuario = new Usuario(await NombreLibreAsync(nombre, ct), "", false, reloj.Ahora());
             usuario.VincularSso(ssoId);
             usuarios.Agregar(usuario);
             auditoria.Agregar(new("sso", "usuario.creado", null, usuario.Nombre, reloj.Ahora()));
         }
-        if (!usuario.Activo) throw new AccesoDenegadoException("La cuenta está desactivada.");
+        if (!usuario.Activo)
+            throw new AccesoDenegadoException("La cuenta está desactivada.");
         return await ConcederAsync(usuario, await ConocidoAsync(usuario, dispositivo, ct) is not null, "sesion.iniciada-sso", ct);
     }
 
     /// <summary>Segundo paso: un código de la aplicación o uno de recuperación. Null si no es válido.</summary>
-    public async Task<AccesoConcedido?> ConfirmarAsync(string pendiente, string? codigo, string? dispositivo, CancellationToken ct = default)
+    public async Task<AccesoConcedido?> ConfirmarAsync(
+        string pendiente,
+        string? codigo,
+        string? dispositivo,
+        CancellationToken ct = default
+    )
     {
-        if (await sesiones.BuscarPorHashAsync(Sesion.HashPendiente(pendiente), ct) is not { } sesion || sesion.Expira <= reloj.Ahora()
-            || await usuarios.ObtenerAsync(sesion.UsuarioId, ct) is not { Activo: true } usuario) return null;
-        if (!await segundoFactor.ComprobarAsync(usuario, codigo, ct)) return null;
+        if (
+            await sesiones.BuscarPorHashAsync(Sesion.HashPendiente(pendiente), ct) is not { } sesion
+            || sesion.Expira <= reloj.Ahora()
+            || await usuarios.ObtenerAsync(sesion.UsuarioId, ct) is not { Activo: true } usuario
+        )
+            return null;
+        if (!await segundoFactor.ComprobarAsync(usuario, codigo, ct))
+            return null;
         sesiones.Cerrar(sesion.Hash);
         return await AbrirAsync(usuario, await ConocidoAsync(usuario, dispositivo, ct) is not null, "sesion.iniciada", ct);
     }
 
     public async Task<Usuario?> ValidarAsync(string valor, CancellationToken ct = default)
     {
-        if (await sesiones.BuscarPorHashAsync(Credenciales.Hash(valor), ct) is not { } sesion || sesion.Expira <= reloj.Ahora()) return null;
+        if (await sesiones.BuscarPorHashAsync(Credenciales.Hash(valor), ct) is not { } sesion || sesion.Expira <= reloj.Ahora())
+            return null;
         return await usuarios.ObtenerAsync(sesion.UsuarioId, ct) is { Activo: true } usuario ? usuario : null;
     }
 
@@ -98,7 +129,8 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
 
     private async Task<AccesoConcedido> ConcederAsync(Usuario usuario, bool conocido, string accion, CancellationToken ct)
     {
-        if (!usuario.TieneSegundoFactor) return await AbrirAsync(usuario, conocido, accion, ct);
+        if (!usuario.TieneSegundoFactor)
+            return await AbrirAsync(usuario, conocido, accion, ct);
         var (sesion, valor) = Sesion.AbrirPendiente(usuario.Id, reloj.Ahora());
         sesiones.Agregar(sesion);
         await trabajo.GuardarAsync(ct);
@@ -124,14 +156,16 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
 
     private async Task<Dispositivo?> ConocidoAsync(Usuario usuario, string? valor, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(valor)) return null;
+        if (string.IsNullOrEmpty(valor))
+            return null;
         var dispositivo = await accesos.DispositivoAsync(Credenciales.Hash(valor), ct);
         return dispositivo?.UsuarioId == usuario.Id && dispositivo.Expira > reloj.Ahora() ? dispositivo : null;
     }
 
     private async Task<IntentosAcceso> IntentosAsync(Usuario usuario, string origenIntento, CancellationToken ct)
     {
-        if (await accesos.IntentosAsync(usuario.Id, origenIntento, ct) is { } existentes) return existentes;
+        if (await accesos.IntentosAsync(usuario.Id, origenIntento, ct) is { } existentes)
+            return existentes;
         var nuevos = new IntentosAcceso(usuario.Id, origenIntento);
         accesos.Agregar(nuevos);
         return nuevos;
@@ -149,7 +183,8 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
         var limpio = string.Join('-', new string(letras).Split('-', StringSplitOptions.RemoveEmptyEntries));
         limpio = limpio.Length == 0 ? "usuario" : limpio[..Math.Min(limpio.Length, 40)].TrimEnd('-');
         var candidato = limpio;
-        for (var i = 2; await usuarios.BuscarPorNombreAsync(candidato, ct) is not null; i++) candidato = $"{limpio}-{i}";
+        for (var i = 2; await usuarios.BuscarPorNombreAsync(candidato, ct) is not null; i++)
+            candidato = $"{limpio}-{i}";
         return candidato;
     }
 }

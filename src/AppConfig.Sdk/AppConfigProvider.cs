@@ -42,8 +42,10 @@ public static class AppConfigExtensions
     {
         var opciones = new AppConfigOpciones();
         configurar(opciones);
-        if (!Uri.TryCreate(opciones.Url, UriKind.Absolute, out _)) throw new ArgumentException("AppConfig: falta la Url o no es válida.");
-        if (string.IsNullOrWhiteSpace(opciones.ApiKey)) throw new ArgumentException("AppConfig: falta la ApiKey.");
+        if (!Uri.TryCreate(opciones.Url, UriKind.Absolute, out _))
+            throw new ArgumentException("AppConfig: falta la Url o no es válida.");
+        if (string.IsNullOrWhiteSpace(opciones.ApiKey))
+            throw new ArgumentException("AppConfig: falta la ApiKey.");
         return builder.Add(new Origen(opciones));
     }
 
@@ -65,22 +67,37 @@ public sealed class AppConfigProvider(AppConfigOpciones opciones) : Configuratio
     public override void Load()
     {
         // La configuración de .NET se carga de forma síncrona; Task.Run evita bloqueos con un contexto de sincronización.
-        try { Task.Run(() => ActualizarAsync(avisar: false)).GetAwaiter().GetResult(); }
-        catch (Exception ex) when (_seguimiento is null && UsarCopia(ex) || opciones.Opcional || _seguimiento is not null) { Avisar(ex); }
+        try
+        {
+            Task.Run(() => ActualizarAsync(avisar: false)).GetAwaiter().GetResult();
+        }
+        catch (Exception ex) when (_seguimiento is null && UsarCopia(ex) || opciones.Opcional || _seguimiento is not null)
+        {
+            Avisar(ex);
+        }
         _seguimiento ??= Task.Run(SeguirAsync);
         _revision ??= new Timer(_ => RevisarCaducidad(), null, TimeSpan.Zero, TimeSpan.FromDays(1));
     }
 
     private bool UsarCopia(Exception fallo)
     {
-        if (opciones.CopiaLocal is not { Length: > 0 } ruta || !Sdk.CopiaLocal.Sustituye(fallo) || Sdk.CopiaLocal.Leer(ruta, opciones.ApiKey) is not { } copia) return false;
+        if (
+            opciones.CopiaLocal is not { Length: > 0 } ruta
+            || !Sdk.CopiaLocal.Sustituye(fallo)
+            || Sdk.CopiaLocal.Leer(ruta, opciones.ApiKey) is not { } copia
+        )
+            return false;
         Aplicar(copia);
         return true;
     }
 
     private void RevisarCaducidad()
     {
-        try { if (_cliente.KeyExpira is { } expira && expira - DateTimeOffset.UtcNow <= AvisoCaducidad) opciones.AlCaducarPronto?.Invoke(expira); }
+        try
+        {
+            if (_cliente.KeyExpira is { } expira && expira - DateTimeOffset.UtcNow <= AvisoCaducidad)
+                opciones.AlCaducarPronto?.Invoke(expira);
+        }
         catch (Exception) { }
     }
 
@@ -91,42 +108,67 @@ public sealed class AppConfigProvider(AppConfigOpciones opciones) : Configuratio
             try
             {
                 await foreach (var etag in _cliente.EscucharAsync(_fin.Token).ConfigureAwait(false))
-                    if (etag != _etag) await ActualizarAsync(avisar: true).ConfigureAwait(false);
+                    if (etag != _etag)
+                        await ActualizarAsync(avisar: true).ConfigureAwait(false);
             }
-            catch (Exception ex) when (!_fin.IsCancellationRequested) { Avisar(ex); }
-            catch (Exception) { return; }
+            catch (Exception ex) when (!_fin.IsCancellationRequested)
+            {
+                Avisar(ex);
+            }
+            catch (Exception)
+            {
+                return;
+            }
 
             try
             {
                 await Task.Delay(opciones.Sondeo, _fin.Token).ConfigureAwait(false);
                 await ActualizarAsync(avisar: true).ConfigureAwait(false); // Por si un proxy no deja pasar los eventos.
             }
-            catch (Exception ex) when (!_fin.IsCancellationRequested) { Avisar(ex); }
-            catch (Exception) { return; }
+            catch (Exception ex) when (!_fin.IsCancellationRequested)
+            {
+                Avisar(ex);
+            }
+            catch (Exception)
+            {
+                return;
+            }
         }
     }
 
     private async Task ActualizarAsync(bool avisar)
     {
-        if (await _cliente.ObtenerAsync(_etag, _fin.Token).ConfigureAwait(false) is not { } nueva) return;
+        if (await _cliente.ObtenerAsync(_etag, _fin.Token).ConfigureAwait(false) is not { } nueva)
+            return;
         Aplicar(nueva);
         if (opciones.CopiaLocal is { Length: > 0 } ruta)
-            try { Sdk.CopiaLocal.Guardar(ruta, opciones.ApiKey, nueva); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Avisar(ex); } // Sin copia se puede seguir.
-        if (avisar) OnReload();
+            try
+            {
+                Sdk.CopiaLocal.Guardar(ruta, opciones.ApiKey, nueva);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Avisar(ex);
+            } // Sin copia se puede seguir.
+        if (avisar)
+            OnReload();
     }
 
     private void Aplicar(Instantanea nueva)
     {
         var datos = new Dictionary<string, string?>(nueva.Valores, StringComparer.OrdinalIgnoreCase);
-        foreach (var (clave, activo) in nueva.Flags) datos[$"{opciones.SeccionFlags}:{clave}"] = activo ? "true" : "false";
+        foreach (var (clave, activo) in nueva.Flags)
+            datos[$"{opciones.SeccionFlags}:{clave}"] = activo ? "true" : "false";
         (Data, _etag) = (datos, nueva.Etag);
     }
 
     // Ni el aviso de un error debe detener el seguimiento.
     private void Avisar(Exception ex)
     {
-        try { opciones.AlFallar?.Invoke(ex); }
+        try
+        {
+            opciones.AlFallar?.Invoke(ex);
+        }
         catch (Exception) { }
     }
 

@@ -3,8 +3,22 @@ import type { EntradaVisible } from '../src/api.gen';
 import { leerFlag, resumenFlag } from '../src/flags';
 import { apuntar, comprobarClave, comprobarValor, estadoFila, filas, type CambioPendiente, type Pendientes } from '../src/pendientes';
 
-const entrada = (clave: string, mas: Partial<EntradaVisible> = {}): EntradaVisible => ({ clave, tipo: 'Texto', valor: 'a', heredada: false, sobrescribe: false, valorBase: null, tipoBase: null, ...mas });
-const entradas = [entrada('Smtp:Host'), entrada('Token', { tipo: 'Secreto', valor: null }), entrada('Base', { heredada: true }), entrada('Fuera', { tipo: 'Excluida', valor: null })];
+const entrada = (clave: string, mas: Partial<EntradaVisible> = {}): EntradaVisible => ({
+  clave,
+  tipo: 'Texto',
+  valor: 'a',
+  heredada: false,
+  sobrescribe: false,
+  valorBase: null,
+  tipoBase: null,
+  ...mas
+});
+const entradas = [
+  entrada('Smtp:Host'),
+  entrada('Token', { tipo: 'Secreto', valor: null }),
+  entrada('Base', { heredada: true }),
+  entrada('Fuera', { tipo: 'Excluida', valor: null })
+];
 const nada: Pendientes = new Map();
 
 test('deshacer un cambio a mano equivale a no tenerlo', () => {
@@ -20,8 +34,18 @@ test('deshacer un cambio a mano equivale a no tenerlo', () => {
 });
 
 test('la tabla junta lo publicado y lo pendiente, ordenado y filtrado sin distinguir mayúsculas', () => {
-  const p = apuntar(apuntar(nada, entradas, { clave: 'Ahora', tipo: 'Texto', valor: '1' }), entradas, { clave: 'TOKEN', tipo: 'Secreto', valor: 'x' });
-  expect(filas(entradas, p, '').map(f => [f.entrada?.clave, f.cambio?.clave])).toEqual([[undefined, 'Ahora'], ['Base', undefined], ['Fuera', undefined], ['Smtp:Host', undefined], ['Token', 'TOKEN']]);
+  const p = apuntar(apuntar(nada, entradas, { clave: 'Ahora', tipo: 'Texto', valor: '1' }), entradas, {
+    clave: 'TOKEN',
+    tipo: 'Secreto',
+    valor: 'x'
+  });
+  expect(filas(entradas, p, '').map(f => [f.entrada?.clave, f.cambio?.clave])).toEqual([
+    [undefined, 'Ahora'],
+    ['Base', undefined],
+    ['Fuera', undefined],
+    ['Smtp:Host', undefined],
+    ['Token', 'TOKEN']
+  ]);
   expect(filas(entradas, p, ' SMTP ')).toHaveLength(1);
 });
 
@@ -59,7 +83,11 @@ test('una fila enseña lo pendiente, o lo que había si se va a quitar', () => {
   const quitada = estadoFila({ entrada: original, cambio: { clave: 'CLAVE', tipo: 'Texto', excluir: true } }, false);
   expect(quitada).toMatchObject({ clave: 'Clave', valor: 'antes', pendiente: true, quitada: true });
   expect(estadoFila({ entrada: original }, false)).toMatchObject({ pendiente: false, quitada: false, heredada: true });
-  expect(estadoFila({ entrada: entrada('Fuera', { tipo: 'Excluida', valor: null }) }, false)).toMatchObject({ valor: '', pendiente: false, quitada: true });
+  expect(estadoFila({ entrada: entrada('Fuera', { tipo: 'Excluida', valor: null }) }, false)).toMatchObject({
+    valor: '',
+    pendiente: false,
+    quitada: true
+  });
 });
 
 test('comprueba claves, números y JSON', () => {
@@ -74,9 +102,22 @@ test('comprueba claves, números y JSON', () => {
 
 test('un flag con segmentos se escribe y se resume', () => {
   const datos = new FormData();
-  for (const [k, v] of Object.entries({ modo: 'segmentos', porcentaje: '12.5', usuarios: 'ana\n\n luis ', reglas: 'plan=pro, empresa\nurl=a=b' })) datos.set(k, v);
+  for (const [k, v] of Object.entries({
+    modo: 'segmentos',
+    porcentaje: '12.5',
+    usuarios: 'ana\n\n luis ',
+    reglas: 'plan=pro, empresa\nurl=a=b'
+  }))
+    datos.set(k, v);
   const valor = leerFlag(datos);
-  expect(JSON.parse(valor)).toEqual({ porcentaje: 12.5, usuarios: ['ana', 'luis'], reglas: [{ atributo: 'plan', valores: ['pro', 'empresa'] }, { atributo: 'url', valores: ['a=b'] }] });
+  expect(JSON.parse(valor)).toEqual({
+    porcentaje: 12.5,
+    usuarios: ['ana', 'luis'],
+    reglas: [
+      { atributo: 'plan', valores: ['pro', 'empresa'] },
+      { atributo: 'url', valores: ['a=b'] }
+    ]
+  });
   expect(resumenFlag(valor)).toBe('12.5 % · 2 usuarios · plan = pro, empresa · url = a=b');
   datos.set('reglas', 'plan=');
   expect(() => leerFlag(datos)).toThrow('La regla «plan=» debe ser atributo=valor1,valor2.');

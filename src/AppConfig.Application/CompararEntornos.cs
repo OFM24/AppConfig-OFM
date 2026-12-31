@@ -8,6 +8,7 @@ namespace AppConfig.Application;
 /// <param name="TipoDe">Null si no existe en ese entorno.</param>
 /// <param name="Copiable">False: es un secreto que esta persona no puede ver en el origen.</param>
 public sealed record DiferenciaEntornos(string Clave, TipoEntrada? TipoDe, string? De, TipoEntrada? TipoA, string? A, bool Copiable);
+
 public sealed record Comparacion(int VersionDestino, IReadOnlyList<DiferenciaEntornos> Diferencias);
 
 public class CompararEntornos(Acceso acceso, IConfiguracionRepository configuraciones, ICifrador cifrador, Publicador publicador)
@@ -25,14 +26,18 @@ public class CompararEntornos(Acceso acceso, IConfiguracionRepository configurac
         {
             var valorDe = izquierda.GetValueOrDefault(clave);
             var valorA = derecha.GetValueOrDefault(clave);
-            if (SonIguales(valorDe, valorA)) continue;
-            diferencias.Add(new(
-                clave,
-                valorDe?.Entrada.Tipo,
-                GestionConfiguracion.Mostrar(valorDe?.Entrada),
-                valorA?.Entrada.Tipo,
-                GestionConfiguracion.Mostrar(valorA?.Entrada),
-                PuedeCopiar(origen.Usuario, valorDe)));
+            if (SonIguales(valorDe, valorA))
+                continue;
+            diferencias.Add(
+                new(
+                    clave,
+                    valorDe?.Entrada.Tipo,
+                    GestionConfiguracion.Mostrar(valorDe?.Entrada),
+                    valorA?.Entrada.Tipo,
+                    GestionConfiguracion.Mostrar(valorA?.Entrada),
+                    PuedeCopiar(origen.Usuario, valorDe)
+                )
+            );
         }
         return new((leido.Destino ?? leido.Base).Version, diferencias);
     }
@@ -48,29 +53,46 @@ public class CompararEntornos(Acceso acceso, IConfiguracionRepository configurac
         IReadOnlyCollection<string> claves,
         int versionEsperada,
         string? comentario,
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         var origen = await acceso.EntornoAsync(actor, proyecto, de, Nivel.Lector, ct);
         var destino = await acceso.EntornoAsync(actor, proyecto, a, Nivel.Editor, ct);
-        if (origen.Entorno.Id == destino.Entorno.Id) throw new DominioException("Elige dos entornos distintos.");
+        if (origen.Entorno.Id == destino.Entorno.Id)
+            throw new DominioException("Elige dos entornos distintos.");
 
         var leido = await LeerAsync(origen, destino, ct);
         var efectivas = Efectivas(leido.Base, leido.Origen);
-        var cambios = claves.Select(clave => efectivas.TryGetValue(clave, out var valor)
-            ? CambioParaCopiar(clave, valor, leido.Base, origen.Usuario, destino.Entorno)
-            : CambioParaNoTener(clave, leido.Base, destino.Entorno)).ToList();
+        var cambios = claves
+            .Select(clave =>
+                efectivas.TryGetValue(clave, out var valor)
+                    ? CambioParaCopiar(clave, valor, leido.Base, origen.Usuario, destino.Entorno)
+                    : CambioParaNoTener(clave, leido.Base, destino.Entorno)
+            )
+            .ToList();
 
         var motivo = string.IsNullOrWhiteSpace(comentario) ? $"Copia de {de}" : comentario;
         var cuantas = cambios.Count == 1 ? "1 clave" : $"{cambios.Count} claves";
         return await publicador.PublicarAsync(
-            destino.Proyecto, destino.Entorno, versionEsperada, _ => cambios, destino.Autoria, motivo, "config.copiada", $"{cuantas} de {de}", ct);
+            destino.Proyecto,
+            destino.Entorno,
+            versionEsperada,
+            _ => cambios,
+            destino.Autoria,
+            motivo,
+            "config.copiada",
+            $"{cuantas} de {de}",
+            ct
+        );
     }
 
     private Cambio CambioParaCopiar(string clave, EntradaEfectiva valor, Configuracion configuracionBase, Usuario usuario, Entorno destino)
     {
         var entrada = valor.Entrada;
         if (!PuedeCopiar(usuario, valor))
-            throw new AccesoDenegadoException($"No puedes copiar el secreto '{entrada.Clave}': necesitas permiso de edición donde está definido.");
+            throw new AccesoDenegadoException(
+                $"No puedes copiar el secreto '{entrada.Clave}': necesitas permiso de edición donde está definido."
+            );
         if (valor.Origen != configuracionBase.EntornoId)
         {
             var claro = Resolucion.EnClaro(valor, cifrador);
@@ -94,7 +116,8 @@ public class CompararEntornos(Acceso acceso, IConfiguracionRepository configurac
         valor?.Entrada.Tipo != TipoEntrada.Secreto || usuario.NivelEn(valor.Origen) == Nivel.Editor;
 
     private static Dictionary<string, EntradaEfectiva> Efectivas(Configuracion configuracionBase, Configuracion? propia) =>
-        Herencia.Resolver(configuracionBase, propia)
+        Herencia
+            .Resolver(configuracionBase, propia)
             .Where(e => e.Entrada.Tipo != TipoEntrada.Excluida)
             .ToDictionary(e => e.Entrada.Clave, Entrada.Comparador);
 

@@ -87,6 +87,7 @@ public interface IApiKeyRepository
     Task<ApiKey?> ObtenerAsync(Guid id, CancellationToken ct = default);
     Task<ApiKey?> BuscarPorHashAsync(string hash, CancellationToken ct = default);
     Task<IReadOnlyList<ApiKey>> ListarAsync(Guid entornoId, CancellationToken ct = default);
+
     /// <summary>Vigentes que caducan antes de esa fecha, en cualquier entorno.</summary>
     Task<IReadOnlyList<ApiKey>> ProximasACaducarAsync(DateTime ahoraUtc, DateTime hasta, CancellationToken ct = default);
 
@@ -126,7 +127,12 @@ public interface IPropuestaRepository
     Task<Propuesta?> ObtenerAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>De la más reciente a la más antigua.</summary>
-    Task<IReadOnlyList<Propuesta>> ListarAsync(IReadOnlyCollection<Guid> entornos, bool soloPendientes, int maximo, CancellationToken ct = default);
+    Task<IReadOnlyList<Propuesta>> ListarAsync(
+        IReadOnlyCollection<Guid> entornos,
+        bool soloPendientes,
+        int maximo,
+        CancellationToken ct = default
+    );
     Task<IReadOnlyList<Guid>> TodasAsync(CancellationToken ct = default);
 }
 

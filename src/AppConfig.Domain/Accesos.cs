@@ -17,6 +17,7 @@ public class IntentosAcceso
     public const string SegundoFactor = "2fa";
 
     private IntentosAcceso() { }
+
     public IntentosAcceso(Guid usuarioId, string origen) => (UsuarioId, Origen) = (usuarioId, origen);
 
     public Guid UsuarioId { get; private set; }
@@ -47,7 +48,15 @@ public class Dispositivo
     public static (Dispositivo Dispositivo, string Valor) Recordar(Guid usuarioId, DateTime ahoraUtc)
     {
         var valor = Credenciales.Generar("");
-        return (new Dispositivo { Hash = Credenciales.Hash(valor), UsuarioId = usuarioId, Expira = ahoraUtc + Vigencia }, valor);
+        return (
+            new Dispositivo
+            {
+                Hash = Credenciales.Hash(valor),
+                UsuarioId = usuarioId,
+                Expira = ahoraUtc + Vigencia,
+            },
+            valor
+        );
     }
 
     public string Hash { get; private set; } = null!;

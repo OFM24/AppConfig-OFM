@@ -23,7 +23,11 @@ public static class Totp
         var (clave, actual) = (Bytes(secreto), Paso(ahoraUtc));
         long? valido = null;
         for (var paso = actual - 1; paso <= actual + 1; paso++)
-            if (CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Calcular(clave, paso)), Encoding.UTF8.GetBytes(codigo)) && !(paso <= ultimoPaso)) valido = paso;
+            if (
+                CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(Calcular(clave, paso)), Encoding.UTF8.GetBytes(codigo))
+                && !(paso <= ultimoPaso)
+            )
+                valido = paso;
         return valido;
     }
 
@@ -46,7 +50,8 @@ public static class Totp
         for (int i = 0, bits = 0, acumulado = 0, n = 0; i < base32.Length; i++)
         {
             acumulado = (acumulado << 5 | Alfabeto.IndexOf(base32[i])) & 0xfff;
-            if ((bits += 5) < 8) continue;
+            if ((bits += 5) < 8)
+                continue;
             bits -= 8;
             salida[n++] = (byte)(acumulado >> bits);
         }

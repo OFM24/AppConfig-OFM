@@ -6,7 +6,13 @@ using System.Text.Json;
 namespace AppConfig.Domain;
 
 /// <summary>Por qué un flag vale lo que vale.</summary>
-public enum MotivoFlag { Fijo, Desactivado, Segmento, Porcentaje }
+public enum MotivoFlag
+{
+    Fijo,
+    Desactivado,
+    Segmento,
+    Porcentaje,
+}
 
 public sealed record ResultadoFlag(bool Valor, MotivoFlag Motivo);
 
@@ -23,7 +29,7 @@ public sealed record Segmentacion(decimal Porcentaje, IReadOnlyList<string> Usua
     private static readonly JsonSerializerOptions Formato = new(JsonSerializerDefaults.Web)
     {
         UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow,
-        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
     /// <summary>Devuelve null si el valor es un interruptor simple.</summary>
@@ -33,13 +39,27 @@ public sealed record Segmentacion(decimal Porcentaje, IReadOnlyList<string> Usua
     internal static string Normalizar(string clave, string valor)
     {
         valor = valor.Trim();
-        if (valor.ToLowerInvariant() is "true" or "false") return valor.ToLowerInvariant();
+        if (valor.ToLowerInvariant() is "true" or "false")
+            return valor.ToLowerInvariant();
         Segmentacion leida;
-        try { leida = Interpretar(valor); }
-        catch (JsonException) { throw new DominioException($"'{clave}': un flag es true, false o un objeto con porcentaje, usuarios y reglas."); }
-        if (leida.Porcentaje is < 0 or > 100) throw new DominioException($"'{clave}': el porcentaje debe estar entre 0 y 100.");
-        if (leida.Usuarios.Count + leida.Reglas.Sum(r => r?.Valores?.Count ?? 0) > ElementosMaximo) throw new DominioException($"'{clave}': admite {ElementosMaximo} usuarios y valores como máximo.");
-        if (leida.Usuarios.Any(string.IsNullOrWhiteSpace) || leida.Reglas.Any(r => r is null || string.IsNullOrWhiteSpace(r.Atributo) || r.Valores is not { Count: > 0 } || r.Valores.Any(v => v is null)))
+        try
+        {
+            leida = Interpretar(valor);
+        }
+        catch (JsonException)
+        {
+            throw new DominioException($"'{clave}': un flag es true, false o un objeto con porcentaje, usuarios y reglas.");
+        }
+        if (leida.Porcentaje is < 0 or > 100)
+            throw new DominioException($"'{clave}': el porcentaje debe estar entre 0 y 100.");
+        if (leida.Usuarios.Count + leida.Reglas.Sum(r => r?.Valores?.Count ?? 0) > ElementosMaximo)
+            throw new DominioException($"'{clave}': admite {ElementosMaximo} usuarios y valores como máximo.");
+        if (
+            leida.Usuarios.Any(string.IsNullOrWhiteSpace)
+            || leida.Reglas.Any(r =>
+                r is null || string.IsNullOrWhiteSpace(r.Atributo) || r.Valores is not { Count: > 0 } || r.Valores.Any(v => v is null)
+            )
+        )
             throw new DominioException($"'{clave}': hay usuarios o reglas incompletos.");
         return JsonSerializer.Serialize(leida, Formato);
     }
@@ -49,10 +69,14 @@ public sealed record Segmentacion(decimal Porcentaje, IReadOnlyList<string> Usua
     /// <returns>Null si el resultado depende del porcentaje y falta el usuario.</returns>
     public ResultadoFlag? Evaluar(string flag, string? usuario, IReadOnlyDictionary<string, string> atributos)
     {
-        if (usuario is not null && Usuarios.Contains(usuario, StringComparer.Ordinal)) return new(true, MotivoFlag.Segmento);
-        if (Reglas.Any(r => atributos.TryGetValue(r.Atributo, out var valor) && r.Valores.Contains(valor, StringComparer.Ordinal))) return new(true, MotivoFlag.Segmento);
-        if (Porcentaje is 0 or 100) return new(Porcentaje == 100, MotivoFlag.Porcentaje);
-        if (string.IsNullOrEmpty(usuario)) return null;
+        if (usuario is not null && Usuarios.Contains(usuario, StringComparer.Ordinal))
+            return new(true, MotivoFlag.Segmento);
+        if (Reglas.Any(r => atributos.TryGetValue(r.Atributo, out var valor) && r.Valores.Contains(valor, StringComparer.Ordinal)))
+            return new(true, MotivoFlag.Segmento);
+        if (Porcentaje is 0 or 100)
+            return new(Porcentaje == 100, MotivoFlag.Porcentaje);
+        if (string.IsNullOrEmpty(usuario))
+            return null;
         return new(Posicion(flag, usuario) < Porcentaje * 100, MotivoFlag.Porcentaje);
     }
 

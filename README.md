@@ -238,4 +238,6 @@ SSO-OFM lee sus ajustes de aquí. Su README indica qué valores publicar.
 
 Los del panel, en `web`: `npm run tipos`, `npm run lint` y `npm test`.
 
+El formato lo ponen `dotnet tool restore && dotnet csharpier format src tests` y, en `web`, `npm run formato`. Para solo comprobarlo: `dotnet csharpier check src tests` y `npm run formato:comprobar`.
+
 El panel toma sus tipos del contrato de la API. Si cambias la API, un test avisa: ejecútalo con `ACTUALIZAR_CONTRATO=1` y después `npm run tipos-api` en `web`.

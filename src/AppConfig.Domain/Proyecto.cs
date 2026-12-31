@@ -17,7 +17,8 @@ public class Proyecto
         Nombre = Textos.Obligatorio(nombre, NombreMaximo, "Nombre del proyecto");
         FechaCreado = ahoraUtc;
         _entornos.Add(new Entorno(Id, Entorno.NombreBase, 0));
-        foreach (var entorno in EntornosIniciales) AgregarEntorno(entorno);
+        foreach (var entorno in EntornosIniciales)
+            AgregarEntorno(entorno);
     }
 
     public Guid Id { get; private set; } = Guid.NewGuid();
@@ -34,8 +35,10 @@ public class Proyecto
     public Entorno AgregarEntorno(string nombre)
     {
         nombre = Textos.Slug(nombre, "Nombre del entorno");
-        if (_entornos.Any(e => e.Nombre == nombre)) throw new ConflictoException($"El entorno '{nombre}' ya existe.");
-        if (_entornos.Count >= EntornosMaximo) throw new DominioException($"Un proyecto admite {EntornosMaximo} entornos como máximo.");
+        if (_entornos.Any(e => e.Nombre == nombre))
+            throw new ConflictoException($"El entorno '{nombre}' ya existe.");
+        if (_entornos.Count >= EntornosMaximo)
+            throw new DominioException($"Un proyecto admite {EntornosMaximo} entornos como máximo.");
         var entorno = new Entorno(Id, nombre, _entornos.Max(e => e.Orden) + 1);
         _entornos.Add(entorno);
         return entorno;
@@ -50,7 +53,8 @@ public class Proyecto
         if (!proteger && entorno.EsBase && _entornos.Any(e => e.Protegido && !e.EsBase))
             throw new DominioException("La base debe seguir protegida mientras lo esté otro entorno.");
         entorno.Proteger(proteger);
-        if (proteger) Base.Proteger(true);
+        if (proteger)
+            Base.Proteger(true);
     }
 
     public Entorno? BuscarEntorno(string nombre) => _entornos.SingleOrDefault(e => e.Nombre == nombre.ToLowerInvariant());
@@ -61,6 +65,7 @@ public class Entorno
     public const string NombreBase = "base";
 
     private Entorno() { }
+
     internal Entorno(Guid proyectoId, string nombre, int orden) => (ProyectoId, Nombre, Orden) = (proyectoId, nombre, orden);
 
     public Guid Id { get; private set; } = Guid.NewGuid();
@@ -70,6 +75,8 @@ public class Entorno
 
     /// <summary>Sus cambios los aprueba otra persona.</summary>
     public bool Protegido { get; private set; }
+
     internal void Proteger(bool valor) => Protegido = valor;
+
     public bool EsBase => Nombre == NombreBase;
 }

@@ -10,7 +10,8 @@ namespace AppConfig.Api.Tests;
 [Collection(Coleccion.Nombre)]
 public class ConcurrenciaTests(ApiFactory api)
 {
-    private const string Filas = "SELECT c.EntornoId FROM configuraciones c JOIN entornos e ON e.Id = c.EntornoId JOIN proyectos p ON p.Id = e.ProyectoId";
+    private const string Filas =
+        "SELECT c.EntornoId FROM configuraciones c JOIN entornos e ON e.Id = c.EntornoId JOIN proyectos p ON p.Id = e.ProyectoId";
 
     private static async Task EjecutarAsync(MySqlConnection conexion, string sql, MySqlTransaction? transaccion = null)
     {
@@ -22,7 +23,11 @@ public class ConcurrenciaTests(ApiFactory api)
     /// Retiene unas filas mientras llegan las peticiones: todas leen y comprueban lo mismo antes de que ninguna pueda escribir.
     /// </summary>
     /// <param name="mientras">Lo que cambia otra persona justo antes de soltarlas.</param>
-    private async Task<List<HttpStatusCode>> ALaVezAsync(string retener, string? mientras, params Func<Task<HttpResponseMessage>>[] peticiones)
+    private async Task<List<HttpStatusCode>> ALaVezAsync(
+        string retener,
+        string? mientras,
+        params Func<Task<HttpResponseMessage>>[] peticiones
+    )
     {
         await using var conexion = await api.ConexionAsync();
         await using var transaccion = await conexion.BeginTransactionAsync();
@@ -30,7 +35,8 @@ public class ConcurrenciaTests(ApiFactory api)
         var enCurso = peticiones.Select(p => p()).ToList();
         await Task.Delay(TimeSpan.FromSeconds(2));
         Assert.DoesNotContain(enCurso, p => p.IsCompleted);
-        if (mientras is not null) await EjecutarAsync(conexion, mientras, transaccion);
+        if (mientras is not null)
+            await EjecutarAsync(conexion, mientras, transaccion);
         await transaccion.CommitAsync();
         return (await Task.WhenAll(enCurso)).Select(r => r.StatusCode).ToList();
     }
@@ -41,9 +47,12 @@ public class ConcurrenciaTests(ApiFactory api)
         var admin = await api.EntrarAsync();
         var ruta = await ProyectoAsync(admin);
 
-        var estados = await ALaVezAsync($"{Filas} WHERE p.Clave = '{ruta.Split('/')[3]}' FOR UPDATE", null,
+        var estados = await ALaVezAsync(
+            $"{Filas} WHERE p.Clave = '{ruta.Split('/')[3]}' FOR UPDATE",
+            null,
             () => admin.PublicarAsync(ruta + "base", 0, ("Token", "Secreto", "oculto")),
-            () => admin.PublicarAsync(ruta + "dev", 0, ("Token", "Texto", "a-la-vista")));
+            () => admin.PublicarAsync(ruta + "dev", 0, ("Token", "Texto", "a-la-vista"))
+        );
 
         Assert.Equal([HttpStatusCode.OK, HttpStatusCode.Conflict], estados.Order());
     }
@@ -54,9 +63,12 @@ public class ConcurrenciaTests(ApiFactory api)
         var admin = await api.EntrarAsync();
         var ruta = await ProyectoAsync(admin);
 
-        var estados = await ALaVezAsync($"{Filas} WHERE p.Clave = '{ruta.Split('/')[3]}' FOR UPDATE", null,
+        var estados = await ALaVezAsync(
+            $"{Filas} WHERE p.Clave = '{ruta.Split('/')[3]}' FOR UPDATE",
+            null,
             () => admin.PublicarAsync(ruta + "prod", 0, ("A", "Texto", "1")),
-            () => admin.PublicarAsync(ruta + "dev", 0, ("A", "Texto", "2")));
+            () => admin.PublicarAsync(ruta + "dev", 0, ("A", "Texto", "2"))
+        );
 
         Assert.All(estados, e => Assert.Equal(HttpStatusCode.OK, e));
     }
@@ -68,9 +80,11 @@ public class ConcurrenciaTests(ApiFactory api)
         var ruta = await ProyectoAsync(admin);
         var clave = ruta.Split('/')[3];
 
-        var estados = await ALaVezAsync($"{Filas} WHERE p.Clave = '{clave}' FOR UPDATE",
+        var estados = await ALaVezAsync(
+            $"{Filas} WHERE p.Clave = '{clave}' FOR UPDATE",
             $$"""INSERT INTO reglas (ProyectoId, Version, Reglas) SELECT Id, 1, '[{"Clave":"Nivel","Valores":["alto"]}]' FROM proyectos WHERE Clave = '{{clave}}'""",
-            () => admin.PublicarAsync(ruta + "dev", 0, ("Nivel", "Texto", "bajo")));
+            () => admin.PublicarAsync(ruta + "dev", 0, ("Nivel", "Texto", "bajo"))
+        );
 
         Assert.Equal([HttpStatusCode.Conflict], estados);
         Assert.Equal(0, (await admin.LeerAsync(ruta + "dev/config"))["version"]!.GetValue<int>());
@@ -82,12 +96,17 @@ public class ConcurrenciaTests(ApiFactory api)
         var admin = await api.EntrarAsync();
         var (otro, id) = await api.UsuarioAsync(admin);
         (await admin.PutAsJsonAsync($"/api/usuarios/{id}", new { esAdmin = true, activo = true })).EnsureSuccessStatusCode();
-        var primero = (await admin.LeerAsync("/api/usuarios")).AsArray().Single(u => u!["nombre"]!.GetValue<string>() == "admin")!["id"]!.GetValue<string>();
+        var primero = (await admin.LeerAsync("/api/usuarios")).AsArray().Single(u => u!["nombre"]!.GetValue<string>() == "admin")![
+            "id"
+        ]!.GetValue<string>();
         try
         {
-            var estados = await ALaVezAsync("SELECT Id FROM usuarios FOR UPDATE", null,
+            var estados = await ALaVezAsync(
+                "SELECT Id FROM usuarios FOR UPDATE",
+                null,
                 () => admin.PutAsJsonAsync($"/api/usuarios/{id}", new { esAdmin = false, activo = true }),
-                () => otro.PutAsJsonAsync($"/api/usuarios/{primero}", new { esAdmin = false, activo = true }));
+                () => otro.PutAsJsonAsync($"/api/usuarios/{primero}", new { esAdmin = false, activo = true })
+            );
 
             Assert.Equal([HttpStatusCode.NoContent, HttpStatusCode.BadRequest], estados.Order());
         }
@@ -105,11 +124,15 @@ public class ConcurrenciaTests(ApiFactory api)
         var admin = await api.EntrarAsync();
         var ruta = await ProyectoAsync(admin);
         var (_, id) = await api.UsuarioAsync(admin);
-        foreach (var entorno in new[] { "base", "prod" }) (await ConcederAsync(admin, id, ruta, entorno, "Editor")).EnsureSuccessStatusCode();
+        foreach (var entorno in new[] { "base", "prod" })
+            (await ConcederAsync(admin, id, ruta, entorno, "Editor")).EnsureSuccessStatusCode();
 
-        var estados = await ALaVezAsync("SELECT e.Id FROM entornos e JOIN permisos p ON p.EntornoId = e.Id FOR UPDATE", null,
+        var estados = await ALaVezAsync(
+            "SELECT e.Id FROM entornos e JOIN permisos p ON p.EntornoId = e.Id FOR UPDATE",
+            null,
             () => admin.PutAsJsonAsync(ruta + "prod/proteccion", new { protegido = true }),
-            () => ConcederAsync(admin, id, ruta, "prod", null));
+            () => ConcederAsync(admin, id, ruta, "prod", null)
+        );
 
         Assert.Single(estados, HttpStatusCode.BadRequest);
         Assert.Single(estados, e => e is HttpStatusCode.OK or HttpStatusCode.NoContent);
@@ -123,22 +146,30 @@ public class ConcurrenciaTests(ApiFactory api)
         var (_, idDesactivado) = await api.UsuarioAsync(admin);
         var (conCodigo, idConCodigo) = await api.UsuarioAsync(admin);
         var secreto = (await (await conCodigo.PostAsync("/api/cuenta/2fa", null)).JsonAsync())["secreto"]!.GetValue<string>();
-        (await conCodigo.PostAsJsonAsync("/api/cuenta/2fa/activar", new { valor = Totp.Codigo(secreto, DateTime.UtcNow) })).EnsureSuccessStatusCode();
+        (
+            await conCodigo.PostAsJsonAsync("/api/cuenta/2fa/activar", new { valor = Totp.Codigo(secreto, DateTime.UtcNow) })
+        ).EnsureSuccessStatusCode();
         var nombre = (await conPassword.LeerAsync("/api/sesion"))["nombre"]!.GetValue<string>();
 
         await using var conexion = await api.ConexionAsync();
-        await EjecutarAsync(conexion, "CREATE TRIGGER sin_borrar BEFORE DELETE ON sesiones FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Fallo de prueba'");
+        await EjecutarAsync(
+            conexion,
+            "CREATE TRIGGER sin_borrar BEFORE DELETE ON sesiones FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Fallo de prueba'"
+        );
         try
         {
             HttpResponseMessage[] respuestas =
             [
                 await conPassword.PostAsJsonAsync("/api/sesion/password", new { actual = Password, nueva = "otra-clave-de-prueba" }),
                 await admin.PutAsJsonAsync($"/api/usuarios/{idDesactivado}", new { esAdmin = false, activo = false }),
-                await admin.DeleteAsync($"/api/usuarios/{idConCodigo}/2fa")
+                await admin.DeleteAsync($"/api/usuarios/{idConCodigo}/2fa"),
             ];
             Assert.All(respuestas, r => Assert.Equal(HttpStatusCode.InternalServerError, r.StatusCode));
         }
-        finally { await EjecutarAsync(conexion, "DROP TRIGGER sin_borrar"); }
+        finally
+        {
+            await EjecutarAsync(conexion, "DROP TRIGGER sin_borrar");
+        }
 
         await api.EntrarAsync(nombre, Password); // Sigue siendo la suya.
         var usuarios = (await admin.LeerAsync("/api/usuarios")).AsArray().ToDictionary(u => u!["id"]!.GetValue<string>());

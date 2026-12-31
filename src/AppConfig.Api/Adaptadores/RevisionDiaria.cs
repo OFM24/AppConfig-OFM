@@ -14,11 +14,24 @@ public class RevisionDiaria(IServiceScopeFactory ambitos, ILogger<RevisionDiaria
             {
                 await using var ambito = ambitos.CreateAsyncScope();
                 foreach (var key in await ambito.ServiceProvider.GetRequiredService<Avisos>().RevisionDiariaAsync(fin))
-                    log.LogWarning("La API key '{Nombre}' de {Proyecto}/{Entorno} caduca el {Expira:yyyy-MM-dd}.", key.Nombre, key.Proyecto, key.Entorno, key.Expira);
+                    log.LogWarning(
+                        "La API key '{Nombre}' de {Proyecto}/{Entorno} caduca el {Expira:yyyy-MM-dd}.",
+                        key.Nombre,
+                        key.Proyecto,
+                        key.Entorno,
+                        key.Expira
+                    );
             }
-            catch (Exception ex) when (!fin.IsCancellationRequested) { log.LogError(ex, "Ha fallado la revisión diaria. Se repetirá mañana."); }
-            catch (OperationCanceledException) { return; }
-        }
-        while (await reloj.WaitForNextTickAsync(fin).AsTask().ContinueWith(t => t.IsCompletedSuccessfully && t.Result, TaskScheduler.Default));
+            catch (Exception ex) when (!fin.IsCancellationRequested)
+            {
+                log.LogError(ex, "Ha fallado la revisión diaria. Se repetirá mañana.");
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        } while (
+            await reloj.WaitForNextTickAsync(fin).AsTask().ContinueWith(t => t.IsCompletedSuccessfully && t.Result, TaskScheduler.Default)
+        );
     }
 }

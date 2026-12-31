@@ -8,7 +8,13 @@ public class RegistroAuditoria
     private RegistroAuditoria() { }
 
     public RegistroAuditoria(string autor, string accion, string? ambito, string? detalle, DateTime ahoraUtc) =>
-        (Autor, Accion, Ambito, Detalle, Fecha) = (autor, accion, ambito, detalle?.Length > DetalleMaximo ? detalle[..DetalleMaximo] : detalle, ahoraUtc);
+        (Autor, Accion, Ambito, Detalle, Fecha) = (
+            autor,
+            accion,
+            ambito,
+            detalle?.Length > DetalleMaximo ? detalle[..DetalleMaximo] : detalle,
+            ahoraUtc
+        );
 
     public long Id { get; private set; }
     public string Autor { get; private set; } = null!;
@@ -21,6 +27,7 @@ public class RegistroAuditoria
 
     /// <summary>Desde dónde se hizo. Null si fue el propio servidor.</summary>
     public string? Ip { get; private set; }
+
     public RegistroAuditoria Desde(string? ip)
     {
         Ip = ip;

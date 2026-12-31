@@ -13,10 +13,14 @@ public sealed record Contexto(Usuario Usuario, Proyecto Proyecto, Entorno Entorn
 public class Acceso(IUsuarioRepository usuarios, IProyectoRepository proyectos)
 {
     public async Task<Usuario> UsuarioAsync(Guid actor, CancellationToken ct) =>
-        await usuarios.ObtenerAsync(actor, ct) is { Activo: true } usuario ? usuario : throw new AccesoDenegadoException("La cuenta no está activa.");
+        await usuarios.ObtenerAsync(actor, ct) is { Activo: true } usuario
+            ? usuario
+            : throw new AccesoDenegadoException("La cuenta no está activa.");
 
     public async Task<Usuario> AdministradorAsync(Guid actor, CancellationToken ct) =>
-        await UsuarioAsync(actor, ct) is { EsAdmin: true } usuario ? usuario : throw new AccesoDenegadoException("Solo un administrador puede hacer esto.");
+        await UsuarioAsync(actor, ct) is { EsAdmin: true } usuario
+            ? usuario
+            : throw new AccesoDenegadoException("Solo un administrador puede hacer esto.");
 
     public async Task<Proyecto> ProyectoAsync(string proyecto, CancellationToken ct) =>
         await proyectos.BuscarAsync(proyecto, ct) ?? throw new NoEncontradoException("El proyecto no existe.");
@@ -27,7 +31,10 @@ public class Acceso(IUsuarioRepository usuarios, IProyectoRepository proyectos)
         var usuario = await UsuarioAsync(actor, ct);
         var encontrado = await proyectos.BuscarAsync(proyecto, ct);
         var destino = encontrado?.BuscarEntorno(entorno);
-        if (destino is null || usuario.NivelEn(destino.Id) is not { } nivel) throw new NoEncontradoException("El entorno no existe.");
-        return nivel >= minimo ? new(usuario, encontrado!, destino) : throw new AccesoDenegadoException($"Solo tienes permiso de lectura en {proyecto}/{entorno}.");
+        if (destino is null || usuario.NivelEn(destino.Id) is not { } nivel)
+            throw new NoEncontradoException("El entorno no existe.");
+        return nivel >= minimo
+            ? new(usuario, encontrado!, destino)
+            : throw new AccesoDenegadoException($"Solo tienes permiso de lectura en {proyecto}/{entorno}.");
     }
 }

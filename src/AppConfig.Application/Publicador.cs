@@ -24,7 +24,8 @@ public class Publicador(
     ICifrador cifrador,
     IEsquemasJson esquemas,
     INotificadorCambios notificador,
-    TimeProvider reloj)
+    TimeProvider reloj
+)
 {
     private const int ProblemasMostrados = 5;
 
@@ -40,7 +41,8 @@ public class Publicador(
         string? comentario,
         string accion = "config.publicada",
         string detalle = "",
-        CancellationToken ct = default)
+        CancellationToken ct = default
+    )
     {
         var leido = await LeerAsync(proyecto, entorno, ct);
         var vigente = leido.Vigente;
@@ -50,7 +52,8 @@ public class Publicador(
         var destino = entorno.Protegido ? vigente.Copiar() : vigente; // Una propuesta solo se ensaya.
 
         var version = Aplicar(leido, destino, c => c.Aplicar(lista, esperada, autoria.Nombre, comentario, reloj.Ahora()));
-        if (version is null) return new(versionVigente);
+        if (version is null)
+            return new(versionVigente);
         if (!entorno.Protegido)
         {
             var origen = detalle.Length > 0 ? ", " + detalle : "";
@@ -71,7 +74,8 @@ public class Publicador(
         var leido = await LeerAsync(proyecto, entorno, ct);
         var vista = await configuraciones.ObtenerVersionAsync(entorno.Id, propuesta.VersionBase, ct);
         var version = Aplicar(leido, leido.Vigente, c => c.Aplicar(propuesta, vista, reloj.Ahora()));
-        if (version is not null) return await GuardarAsync(leido, version, "propuesta.aprobada", revisor, $" de {propuesta.Autor}", ct);
+        if (version is not null)
+            return await GuardarAsync(leido, version, "propuesta.aprobada", revisor, $" de {propuesta.Autor}", ct);
         await trabajo.GuardarAsync(ct);
         return leido.Vigente.Version;
     }
@@ -110,11 +114,13 @@ public class Publicador(
     {
         var antes = EvaluarTodas(leido, leido.Configuraciones);
         var previas = destino.Entradas;
-        if (aplicar(destino) is not { } version) return null;
+        if (aplicar(destino) is not { } version)
+            return null;
 
         var resultado = leido.Configuraciones.Select(c => c.EntornoId == destino.EntornoId ? destino : c).ToList();
         var configuracionBase = BaseDe(leido.Proyecto, resultado);
-        if (!leido.Entorno.EsBase) ComprobarExclusiones(version.Entradas.Except(previas), configuracionBase);
+        if (!leido.Entorno.EsBase)
+            ComprobarExclusiones(version.Entradas.Except(previas), configuracionBase);
         Herencia.ComprobarTipos(configuracionBase, resultado.Where(c => c != configuracionBase));
         ComprobarProblemas(leido, antes, EvaluarTodas(leido, resultado));
         return version;
@@ -139,7 +145,8 @@ public class Publicador(
             var incumplidas = esElPublicado ? problemas.Reglas : problemas.Reglas.Except(antes[id].Reglas);
             var rotas = problemas.Referencias.Except(antes[id].Referencias);
             var nuevos = incumplidas.Concat(rotas).Take(ProblemasMostrados).ToList();
-            if (nuevos.Count == 0) continue;
+            if (nuevos.Count == 0)
+                continue;
             var donde = esElPublicado ? "" : $"Afecta a {leido.Proyecto.Entornos.Single(e => e.Id == id).Nombre}: ";
             throw new DominioException(donde + string.Join(" ", nuevos));
         }
@@ -158,18 +165,30 @@ public class Publicador(
         return new([.. incumplidas], referencias);
     }
 
-    private static Configuracion BaseDe(Proyecto proyecto, IEnumerable<Configuracion> todas) => todas.Single(c => c.EntornoId == proyecto.Base.Id);
+    private static Configuracion BaseDe(Proyecto proyecto, IEnumerable<Configuracion> todas) =>
+        todas.Single(c => c.EntornoId == proyecto.Base.Id);
 
-    private async Task<int> GuardarAsync(Leido leido, VersionConfiguracion version, string accion, string autor, string detalle, CancellationToken ct)
+    private async Task<int> GuardarAsync(
+        Leido leido,
+        VersionConfiguracion version,
+        string accion,
+        string autor,
+        string detalle,
+        CancellationToken ct
+    )
     {
         configuraciones.AgregarVersion(version);
         var comentario = version.Comentario is null ? "" : ": " + version.Comentario;
         auditoria.Agregar(new(autor, accion, leido.Ambito, $"v{version.Numero}{detalle}{comentario}", reloj.Ahora()));
-        await trabajo.EnExclusivaAsync(Cerrojo.Publicar(leido.Proyecto.Id), async () =>
-        {
-            await ComprobarQueSigueIgualAsync(leido, ct);
-            await trabajo.GuardarAsync(ct);
-        }, ct);
+        await trabajo.EnExclusivaAsync(
+            Cerrojo.Publicar(leido.Proyecto.Id),
+            async () =>
+            {
+                await ComprobarQueSigueIgualAsync(leido, ct);
+                await trabajo.GuardarAsync(ct);
+            },
+            ct
+        );
         notificador.Avisar(leido.Proyecto.Id);
         return version.Numero;
     }

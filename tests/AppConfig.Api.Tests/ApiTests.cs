@@ -18,13 +18,33 @@ public class ApiTests(ApiFactory api)
     {
         var admin = await api.EntrarAsync();
         var ruta = await ProyectoAsync(admin);
-        await (await admin.PublicarAsync(ruta + "base", 0, ("Smtp:Host", "Texto", "localhost"), ("Reintentos", "Numero", "3"), ("Db:Password", "Secreto", "secreto-base"), ("nuevo-pago", "Flag", "false"))).JsonAsync();
-        await (await admin.PublicarAsync(ruta + "prod", 0, ("Smtp:Host", "Texto", "smtp.example.com"), ("nuevo-pago", "Flag", "true"), ("Cors", "Json", "[\"a\",\"b\"]"))).JsonAsync();
+        await (
+            await admin.PublicarAsync(
+                ruta + "base",
+                0,
+                ("Smtp:Host", "Texto", "localhost"),
+                ("Reintentos", "Numero", "3"),
+                ("Db:Password", "Secreto", "secreto-base"),
+                ("nuevo-pago", "Flag", "false")
+            )
+        ).JsonAsync();
+        await (
+            await admin.PublicarAsync(
+                ruta + "prod",
+                0,
+                ("Smtp:Host", "Texto", "smtp.example.com"),
+                ("nuevo-pago", "Flag", "true"),
+                ("Cors", "Json", "[\"a\",\"b\"]")
+            )
+        ).JsonAsync();
 
         var config = await api.Aplicacion(await KeyAsync(admin, ruta + "prod")).LeerAsync("/api/v1/config");
 
         Assert.Equal("prod", config["entorno"]!.GetValue<string>());
-        Assert.Equal("""{"Cors":["a","b"],"Db:Password":"secreto-base","Reintentos":3,"Smtp:Host":"smtp.example.com"}""", config["valores"]!.ToJsonString());
+        Assert.Equal(
+            """{"Cors":["a","b"],"Db:Password":"secreto-base","Reintentos":3,"Smtp:Host":"smtp.example.com"}""",
+            config["valores"]!.ToJsonString()
+        );
         Assert.Equal("""{"nuevo-pago":true}""", config["flags"]!.ToJsonString());
     }
 
@@ -65,13 +85,20 @@ public class ApiTests(ApiFactory api)
         await using (var ambito = api.Services.CreateAsyncScope())
         {
             var bd = ambito.ServiceProvider.GetRequiredService<AppConfigDbContext>().Database;
-            foreach (var guardado in await bd.SqlQueryRaw<string>("SELECT Entradas AS Value FROM versiones UNION ALL SELECT Entradas FROM configuraciones").ToListAsync())
+            foreach (
+                var guardado in await bd.SqlQueryRaw<string>(
+                        "SELECT Entradas AS Value FROM versiones UNION ALL SELECT Entradas FROM configuraciones"
+                    )
+                    .ToListAsync()
+            )
                 Assert.DoesNotContain("muy-secreto", guardado);
         }
 
         var revelado = await (await admin.PostAsJsonAsync(ruta + "dev/secretos/revelar", new { clave = "Token" })).JsonAsync();
         Assert.Equal("otro-muy-secreto", revelado["valor"]!.GetValue<string>());
-        Assert.Contains((await admin.LeerAsync("/api/auditoria")).AsArray(), r => r!["accion"]!.GetValue<string>() == "secreto.revelado" && r["ambito"]!.GetValue<string>() == $"{ruta.Split('/')[3]}/dev");
+        Assert.Contains((await admin.LeerAsync("/api/auditoria")).AsArray(), r =>
+            r!["accion"]!.GetValue<string>() == "secreto.revelado" && r["ambito"]!.GetValue<string>() == $"{ruta.Split('/')[3]}/dev"
+        );
     }
 
     [Fact]
@@ -96,7 +123,9 @@ public class ApiTests(ApiFactory api)
     {
         var admin = await api.EntrarAsync();
         var ruta = await ProyectoAsync(admin);
-        var estados = (await Task.WhenAll(Enumerable.Range(0, 8).Select(i => admin.PublicarAsync(ruta + "dev", 0, ("A", "Texto", $"{i}"))))).Select(r => r.StatusCode).ToList();
+        var estados = (await Task.WhenAll(Enumerable.Range(0, 8).Select(i => admin.PublicarAsync(ruta + "dev", 0, ("A", "Texto", $"{i}")))))
+            .Select(r => r.StatusCode)
+            .ToList();
         Assert.Single(estados, HttpStatusCode.OK);
         Assert.Equal(7, estados.Count(e => e == HttpStatusCode.Conflict));
         Assert.Single((await admin.LeerAsync(ruta + "dev/versiones")).AsArray());
@@ -118,11 +147,17 @@ public class ApiTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.Forbidden, (await junior.PublicarAsync(ruta + "prod", 0, ("A", "Texto", "1"))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await junior.PublicarAsync(ruta + "base", 1, ("A", "Texto", "1"))).StatusCode);
         // No puede saltarse la base pidiendo el secreto heredado, ni crear una API key que lo lea.
-        Assert.Equal(HttpStatusCode.NotFound, (await junior.PostAsJsonAsync(ruta + "dev/secretos/revelar", new { clave = "Token" })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await junior.PostAsJsonAsync(ruta + "dev/secretos/revelar", new { clave = "Token" })).StatusCode
+        );
         Assert.Equal(HttpStatusCode.Forbidden, (await junior.PostAsJsonAsync(ruta + "dev/keys", new { nombre = "x" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await junior.GetAsync("/api/usuarios")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await junior.GetAsync("/api/auditoria")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await junior.PostAsJsonAsync("/api/proyectos", new { clave = "x", nombre = "x" })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await junior.PostAsJsonAsync("/api/proyectos", new { clave = "x", nombre = "x" })).StatusCode
+        );
 
         (await ConcederAsync(admin, id, ruta, "dev", null)).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.NotFound, (await junior.GetAsync(ruta + "dev/config")).StatusCode);
@@ -163,13 +198,30 @@ public class ApiTests(ApiFactory api)
     {
         var admin = await api.EntrarAsync();
         var ruta = await ProyectoAsync(admin);
-        await (await admin.PublicarAsync(ruta + "prod", 0, ("Smtp", "Json", """{"Host":"uno","Puertos":[25,587]}"""), ("beta", "Flag", "false"))).JsonAsync();
+        await (
+            await admin.PublicarAsync(
+                ruta + "prod",
+                0,
+                ("Smtp", "Json", """{"Host":"uno","Puertos":[25,587]}"""),
+                ("beta", "Flag", "false")
+            )
+        ).JsonAsync();
         var key = await KeyAsync(admin, ruta + "prod");
-        using var configuracion = (ConfigurationRoot)new ConfigurationBuilder().AddAppConfig(o => (o.Url, o.ApiKey, o.Handler) = ("http://localhost", key, api.Server.CreateHandler())).Build();
-        Assert.Equal(("uno", "587", "false"), (configuracion["Smtp:Host"], configuracion["Smtp:Puertos:1"], configuracion["FeatureFlags:beta"]));
+        using var configuracion = (ConfigurationRoot)
+            new ConfigurationBuilder()
+                .AddAppConfig(o => (o.Url, o.ApiKey, o.Handler) = ("http://localhost", key, api.Server.CreateHandler()))
+                .Build();
+        Assert.Equal(
+            ("uno", "587", "false"),
+            (configuracion["Smtp:Host"], configuracion["Smtp:Puertos:1"], configuracion["FeatureFlags:beta"])
+        );
 
         var recargada = new TaskCompletionSource();
-        ChangeToken.OnChange(configuracion.GetReloadToken, () => { if (configuracion["FeatureFlags:beta"] == "true") recargada.TrySetResult(); });
+        ChangeToken.OnChange(configuracion.GetReloadToken, () =>
+        {
+            if (configuracion["FeatureFlags:beta"] == "true")
+                recargada.TrySetResult();
+        });
         await (await admin.PublicarAsync(ruta + "prod", 1, ("beta", "Flag", "true"))).JsonAsync();
         await recargada.Task.WaitAsync(TimeSpan.FromSeconds(10)); // Menos que el latido y el sondeo: ha tenido que llegar por el aviso.
     }
@@ -189,8 +241,14 @@ public class ApiTests(ApiFactory api)
     {
         var admin = await api.EntrarAsync();
         var ruta = await ProyectoAsync(admin);
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(ruta + "dev/versiones", new { versionEsperada = 0 })).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(ruta + "dev/versiones", new { versionEsperada = 0, cambios = new object?[] { null } })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await admin.PostAsJsonAsync(ruta + "dev/versiones", new { versionEsperada = 0 })).StatusCode
+        );
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (await admin.PostAsJsonAsync(ruta + "dev/versiones", new { versionEsperada = 0, cambios = new object?[] { null } })).StatusCode
+        );
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PublicarAsync(ruta + "dev", 0, ("A", "Inventado", "1"))).StatusCode);
         admin.DefaultRequestHeaders.Remove("X-Requested-With");
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.PublicarAsync(ruta + "dev", 0, ("A", "Texto", "1"))).StatusCode);
@@ -201,15 +259,27 @@ public class ApiTests(ApiFactory api)
     {
         var admin = await api.EntrarAsync();
         var (usuario, id) = await api.UsuarioAsync(admin);
-        Assert.Equal(HttpStatusCode.BadRequest, (await usuario.PostAsJsonAsync("/api/sesion/password", new { actual = "no-es-esta-clave", nueva = "otra-clave-de-prueba" })).StatusCode);
-        (await usuario.PostAsJsonAsync("/api/sesion/password", new { actual = Password, nueva = "otra-clave-de-prueba" })).EnsureSuccessStatusCode();
+        Assert.Equal(
+            HttpStatusCode.BadRequest,
+            (
+                await usuario.PostAsJsonAsync("/api/sesion/password", new { actual = "no-es-esta-clave", nueva = "otra-clave-de-prueba" })
+            ).StatusCode
+        );
+        (
+            await usuario.PostAsJsonAsync("/api/sesion/password", new { actual = Password, nueva = "otra-clave-de-prueba" })
+        ).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Unauthorized, (await usuario.GetAsync("/api/sesion")).StatusCode);
 
-        var nombre = (await admin.LeerAsync("/api/usuarios")).AsArray().Single(u => u!["id"]!.GetValue<string>() == id)!["nombre"]!.GetValue<string>();
+        var nombre = (await admin.LeerAsync("/api/usuarios")).AsArray().Single(u => u!["id"]!.GetValue<string>() == id)![
+            "nombre"
+        ]!.GetValue<string>();
         var otra = await api.EntrarAsync(nombre, "otra-clave-de-prueba");
         (await admin.PutAsJsonAsync($"/api/usuarios/{id}", new { esAdmin = false, activo = false })).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Unauthorized, (await otra.GetAsync("/api/sesion")).StatusCode);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await api.Anonimo().PostAsJsonAsync("/api/sesion", new { usuario = nombre, password = "otra-clave-de-prueba" })).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await api.Anonimo().PostAsJsonAsync("/api/sesion", new { usuario = nombre, password = "otra-clave-de-prueba" })).StatusCode
+        );
     }
 
     [Fact]
@@ -226,7 +296,9 @@ public class ApiTests(ApiFactory api)
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.DeleteAsync("/api/proyectos/" + clave)).StatusCode);
         (await admin.DeleteAsync($"/api/proyectos/{clave}?confirmar={clave}")).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Unauthorized, (await app.GetAsync("/api/v1/config")).StatusCode);
-        Assert.Contains((await admin.LeerAsync("/api/auditoria")).AsArray(), r => r!["accion"]!.GetValue<string>() == "proyecto.borrado" && r["ambito"]!.GetValue<string>() == clave);
+        Assert.Contains((await admin.LeerAsync("/api/auditoria")).AsArray(), r =>
+            r!["accion"]!.GetValue<string>() == "proyecto.borrado" && r["ambito"]!.GetValue<string>() == clave
+        );
     }
 
     [Fact]

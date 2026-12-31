@@ -36,14 +36,21 @@ try
     switch (args)
     {
         case ["get", var clave]:
-            if (!(await LeerAsync()).TryGetValue(clave, out var valor)) return Fallar($"La clave '{clave}' no existe.");
+            if (!(await LeerAsync()).TryGetValue(clave, out var valor))
+                return Fallar($"La clave '{clave}' no existe.");
             Console.WriteLine(valor);
             return 0;
         case ["export"] or ["export", "--format", "env"]:
-            foreach (var (nombre, v) in Variables(await LeerAsync())) Console.Write($"export {nombre}='{v.Replace("'", "'\\''")}'\n");
+            foreach (var (nombre, v) in Variables(await LeerAsync()))
+                Console.Write($"export {nombre}='{v.Replace("'", "'\\''")}'\n");
             return 0;
         case ["export", "--format", "json"]:
-            Console.WriteLine(JsonSerializer.Serialize(await LeerAsync(), new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+            Console.WriteLine(
+                JsonSerializer.Serialize(
+                    await LeerAsync(),
+                    new JsonSerializerOptions { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }
+                )
+            );
             return 0;
         case ["run", "--", var programa, .. var argumentos]:
             return await EjecutarAsync(programa, argumentos);
@@ -55,14 +62,17 @@ try
             return Fallar("Orden no reconocida. Usa: appconfig --help");
     }
 }
-catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException or System.ComponentModel.Win32Exception)
+catch (Exception ex)
+    when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException or System.ComponentModel.Win32Exception)
 {
-    return Fallar((ex as HttpRequestException)?.StatusCode switch
-    {
-        System.Net.HttpStatusCode.Unauthorized => "La API key no es válida, ha caducado o está revocada.",
-        System.Net.HttpStatusCode.Forbidden => "La API key no tiene permiso para esto.",
-        _ => ex.Message
-    });
+    return Fallar(
+        (ex as HttpRequestException)?.StatusCode switch
+        {
+            System.Net.HttpStatusCode.Unauthorized => "La API key no es válida, ha caducado o está revocada.",
+            System.Net.HttpStatusCode.Forbidden => "La API key no tiene permiso para esto.",
+            _ => ex.Message,
+        }
+    );
 }
 
 static async Task<SortedDictionary<string, string?>> LeerAsync()
@@ -77,8 +87,14 @@ static async Task<SortedDictionary<string, string?>> LeerAsync()
         if (cliente.KeyExpira is { } expira && expira - DateTimeOffset.UtcNow <= TimeSpan.FromDays(30))
             Console.Error.WriteLine($"Aviso: la API key caduca el {expira:yyyy-MM-dd}.");
         if (!string.IsNullOrEmpty(copia))
-            try { CopiaLocal.Guardar(copia, key, configuracion); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Console.Error.WriteLine($"Aviso: no se ha podido guardar la copia local: {ex.Message}"); }
+            try
+            {
+                CopiaLocal.Guardar(copia, key, configuracion);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Aviso: no se ha podido guardar la copia local: {ex.Message}");
+            }
     }
     catch (Exception ex) when (!string.IsNullOrEmpty(copia) && CopiaLocal.Sustituye(ex) && CopiaLocal.Leer(copia, key) is not null)
     {
@@ -86,8 +102,10 @@ static async Task<SortedDictionary<string, string?>> LeerAsync()
         configuracion = CopiaLocal.Leer(copia, key)!;
     }
     var todo = new SortedDictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
-    foreach (var (clave, valor) in configuracion.Valores) todo[clave] = valor;
-    foreach (var (clave, activo) in configuracion.Flags) todo["FeatureFlags:" + clave] = activo ? "true" : "false";
+    foreach (var (clave, valor) in configuracion.Valores)
+        todo[clave] = valor;
+    foreach (var (clave, activo) in configuracion.Flags)
+        todo["FeatureFlags:" + clave] = activo ? "true" : "false";
     return todo;
 }
 
@@ -99,22 +117,39 @@ static (Uri Url, string Key) Conexion() =>
 
 static async Task<int> PublicarAsync(string clave, string[] resto, bool quitar = false)
 {
-    string? valor = null, comentario = null;
+    string? valor = null,
+        comentario = null;
     var (tipo, stdin) = ("Texto", false);
     for (var i = 0; i < resto.Length; i++)
         switch (resto[i])
         {
-            case "--stdin" when !quitar: stdin = true; break;
-            case "--tipo" when !quitar && i + 1 < resto.Length: tipo = resto[++i]; break;
-            case "--comentario" when i + 1 < resto.Length: comentario = resto[++i]; break;
-            case var texto when !quitar && valor is null && !stdin: valor = texto; break;
-            default: return Fallar($"No se entiende '{resto[i]}'. Usa: appconfig --help");
+            case "--stdin" when !quitar:
+                stdin = true;
+                break;
+            case "--tipo" when !quitar && i + 1 < resto.Length:
+                tipo = resto[++i];
+                break;
+            case "--comentario" when i + 1 < resto.Length:
+                comentario = resto[++i];
+                break;
+            case var texto when !quitar && valor is null && !stdin:
+                valor = texto;
+                break;
+            default:
+                return Fallar($"No se entiende '{resto[i]}'. Usa: appconfig --help");
         }
     // En los argumentos quedaría en el historial del shell y a la vista de otros procesos.
-    if (tipo.Equals("Secreto", StringComparison.OrdinalIgnoreCase) && !stdin) return Fallar("Pasa los secretos por la entrada estándar, con --stdin.");
-    if (stdin && valor is not null) return Fallar("Usa el valor o --stdin, no los dos.");
-    if (stdin) valor = (await new StreamReader(Console.OpenStandardInput(), new System.Text.UTF8Encoding(false)).ReadToEndAsync()).TrimEnd('\r', '\n');
-    if (!quitar && valor is null) return Fallar("Falta el valor.");
+    if (tipo.Equals("Secreto", StringComparison.OrdinalIgnoreCase) && !stdin)
+        return Fallar("Pasa los secretos por la entrada estándar, con --stdin.");
+    if (stdin && valor is not null)
+        return Fallar("Usa el valor o --stdin, no los dos.");
+    if (stdin)
+        valor = (await new StreamReader(Console.OpenStandardInput(), new System.Text.UTF8Encoding(false)).ReadToEndAsync()).TrimEnd(
+            '\r',
+            '\n'
+        );
+    if (!quitar && valor is null)
+        return Fallar("Falta el valor.");
     var (url, key) = Conexion();
     using var cliente = new AppConfigCliente(url, key);
     var resultado = await cliente.PublicarAsync([new CambioConfiguracion(clave, tipo, valor)], comentario);
@@ -131,8 +166,10 @@ static Dictionary<string, string> Variables(IEnumerable<KeyValuePair<string, str
     {
         // Las claves de un objeto JSON son libres: se limpian para que nada se cuele en el eval del shell.
         var nombre = Regex.Replace(clave.Replace(":", "__"), "[^A-Za-z0-9_]", "_");
-        if (nombre.Length == 0 || char.IsAsciiDigit(nombre[0])) nombre = "_" + nombre;
-        if (!variables.TryAdd(nombre, valor ?? "")) throw new InvalidOperationException($"Dos claves dan la misma variable de entorno: {nombre}.");
+        if (nombre.Length == 0 || char.IsAsciiDigit(nombre[0]))
+            nombre = "_" + nombre;
+        if (!variables.TryAdd(nombre, valor ?? ""))
+            throw new InvalidOperationException($"Dos claves dan la misma variable de entorno: {nombre}.");
     }
     return variables;
 }
@@ -140,7 +177,8 @@ static Dictionary<string, string> Variables(IEnumerable<KeyValuePair<string, str
 static async Task<int> EjecutarAsync(string programa, string[] argumentos)
 {
     var inicio = new ProcessStartInfo(programa, argumentos) { UseShellExecute = false };
-    foreach (var (nombre, valor) in Variables(await LeerAsync())) inicio.Environment[nombre] = valor;
+    foreach (var (nombre, valor) in Variables(await LeerAsync()))
+        inicio.Environment[nombre] = valor;
     inicio.Environment.Remove("APPCONFIG_KEY"); // El programa recibe sus valores; la credencial no le hace falta.
     Console.CancelKeyPress += (_, e) => e.Cancel = true; // Ctrl+C lo recibe el programa, que decide cómo terminar.
     using var proceso = Process.Start(inicio)!;

@@ -11,7 +11,8 @@ public class SegundoFactor(
     IAuditoriaRepository auditoria,
     ICifrador cifrador,
     IUnidadTrabajo trabajo,
-    TimeProvider reloj)
+    TimeProvider reloj
+)
 {
     private const string Clave = "totp";
 
@@ -29,7 +30,8 @@ public class SegundoFactor(
     public async Task<IReadOnlyList<string>> ActivarAsync(Guid actor, string codigo, CancellationToken ct = default)
     {
         var usuario = await acceso.UsuarioAsync(actor, ct);
-        if (Paso(usuario, codigo) is not { } paso) throw new DominioException("El código no es correcto. Comprueba la hora del móvil.");
+        if (Paso(usuario, codigo) is not { } paso)
+            throw new DominioException("El código no es correcto. Comprueba la hora del móvil.");
         var recuperacion = usuario.ActivarSegundoFactor(paso);
         auditoria.Agregar(new(usuario.Nombre, "2fa.activado", null, null, reloj.Ahora()));
         await trabajo.GuardarAsync(ct);
@@ -39,7 +41,8 @@ public class SegundoFactor(
     public async Task QuitarAsync(Guid actor, string codigo, CancellationToken ct = default)
     {
         var usuario = await acceso.UsuarioAsync(actor, ct);
-        if (!await ComprobarAsync(usuario, codigo, ct)) throw new DominioException("El código no es correcto.");
+        if (!await ComprobarAsync(usuario, codigo, ct))
+            throw new DominioException("El código no es correcto.");
         usuario.QuitarSegundoFactor();
         auditoria.Agregar(new(usuario.Nombre, "2fa.quitado", null, null, reloj.Ahora()));
         await trabajo.GuardarAsync(ct);
@@ -53,14 +56,16 @@ public class SegundoFactor(
     {
         // Solo llega aquí quien ya sabe la contraseña o ya ha entrado: este límite no sirve para dejar fuera al dueño.
         var intentos = await accesos.IntentosAsync(usuario.Id, IntentosAcceso.SegundoFactor, ct);
-        if (intentos is null) accesos.Agregar(intentos = new(usuario.Id, IntentosAcceso.SegundoFactor));
+        if (intentos is null)
+            accesos.Agregar(intentos = new(usuario.Id, IntentosAcceso.SegundoFactor));
         var ahora = reloj.Ahora();
         if (!intentos.Bloqueado(ahora) && Usar(usuario, codigo))
         {
             accesos.OlvidarIntentos(usuario.Id, [IntentosAcceso.SegundoFactor]);
             return true;
         }
-        if (intentos.Fallar(ahora)) auditoria.Agregar(new(usuario.Nombre, "acceso.bloqueado", null, "Demasiados códigos incorrectos", ahora));
+        if (intentos.Fallar(ahora))
+            auditoria.Agregar(new(usuario.Nombre, "acceso.bloqueado", null, "Demasiados códigos incorrectos", ahora));
         auditoria.Agregar(new(usuario.Nombre, "acceso.fallido", null, "Código del segundo factor incorrecto", ahora));
         await trabajo.GuardarAsync(ct);
         return false;
@@ -68,19 +73,28 @@ public class SegundoFactor(
 
     private bool Usar(Usuario usuario, string? codigo)
     {
-        if (!usuario.TieneSegundoFactor || string.IsNullOrWhiteSpace(codigo)) return false;
+        if (!usuario.TieneSegundoFactor || string.IsNullOrWhiteSpace(codigo))
+            return false;
         if (Paso(usuario, codigo) is { } paso)
         {
             usuario.UsarPaso(paso);
             return true;
         }
-        if (!usuario.UsarRecuperacion(codigo)) return false;
+        if (!usuario.UsarRecuperacion(codigo))
+            return false;
         auditoria.Agregar(new(usuario.Nombre, "2fa.recuperacion", null, "Ha usado un código de recuperación", reloj.Ahora()));
         return true;
     }
 
-    private long? Paso(Usuario usuario, string codigo) => usuario.TotpCifrado is null ? null
-        : Totp.Verificar(cifrador.Descifrar(usuario.TotpCifrado, usuario.Id, Clave), codigo.Replace(" ", ""), usuario.TotpUltimoPaso, reloj.Ahora());
+    private long? Paso(Usuario usuario, string codigo) =>
+        usuario.TotpCifrado is null
+            ? null
+            : Totp.Verificar(
+                cifrador.Descifrar(usuario.TotpCifrado, usuario.Id, Clave),
+                codigo.Replace(" ", ""),
+                usuario.TotpUltimoPaso,
+                reloj.Ahora()
+            );
 
     internal static void Recifrar(Usuario usuario, ICifrador cifrador) => usuario.Recifrar(c => cifrador.Recifrar(c, usuario.Id, Clave));
 }
