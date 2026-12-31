@@ -10,7 +10,7 @@ namespace AppConfig.Application;
 public sealed record DiferenciaEntornos(string Clave, TipoEntrada? TipoDe, string? De, TipoEntrada? TipoA, string? A, bool Copiable);
 public sealed record Comparacion(int VersionDestino, IReadOnlyList<DiferenciaEntornos> Diferencias);
 
-public class CompararEntornos(Acceso acceso, IConfiguracionRepository configuraciones, IAuditoriaRepository auditoria, ICifrador cifrador, Publicador publicador, TimeProvider reloj)
+public class CompararEntornos(Acceso acceso, IConfiguracionRepository configuraciones, ICifrador cifrador, Publicador publicador)
 {
     public async Task<Comparacion> CompararAsync(Guid actor, string proyecto, string de, string a, CancellationToken ct = default)
     {
@@ -44,9 +44,8 @@ public class CompararEntornos(Acceso acceso, IConfiguracionRepository configurac
             if (valor.Origen == configuracionBase.EntornoId) return destino.Entorno.EsBase ? Cambio.Definir(valor.Entrada) : Cambio.Quitar(clave); // Los dos pasan a heredarla.
             return Cambio.Definir(Entrada.Crear(valor.Entrada.Clave, valor.Entrada.Tipo, Resolucion.EnClaro(valor, cifrador), (c, v) => cifrador.Cifrar(v, destino.Entorno.Id, c)));
         }).ToList();
-        auditoria.Agregar(new(origen.Usuario.Nombre, "config.copiada", destino.Ambito, $"{(cambios.Count == 1 ? "1 clave" : $"{cambios.Count} claves")} de {de}", reloj.Ahora())); // Se guarda junto con la publicación.
         return await publicador.PublicarAsync(destino.Proyecto, destino.Entorno, versionEsperada, _ => cambios, destino.Autoria,
-            string.IsNullOrWhiteSpace(comentario) ? $"Copia de {de}" : comentario, ct: ct);
+            string.IsNullOrWhiteSpace(comentario) ? $"Copia de {de}" : comentario, "config.copiada", $"{(cambios.Count == 1 ? "1 clave" : $"{cambios.Count} claves")} de {de}", ct);
     }
 
     private static bool PuedeCopiar(Usuario usuario, EntradaEfectiva? valor) => valor?.Entrada.Tipo != TipoEntrada.Secreto || usuario.NivelEn(valor.Origen) == Nivel.Editor;
