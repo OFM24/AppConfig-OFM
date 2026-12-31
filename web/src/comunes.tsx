@@ -26,13 +26,18 @@ export const ValorUnico = ({ titulo, texto, valor }: { titulo: string; texto: st
   <div><Boton onClick={async () => { await navigator.clipboard.writeText(valor); avisar('Copiado.'); }}><Icono nombre="copiar" />Copiar</Boton></div>
 </Dialogo>;
 
+function verValor(tipo: DiferenciaVisible['tipo'], valor: string | null) {
+  if (tipo === 'Secreto' || valor === null) return OCULTO;
+  if (valor === '') return '(vacío)';
+  return tipo === 'Flag' && valor.startsWith('{') ? resumenFlag(valor) : valor;
+}
+
 /** Lo que cambia en una versión o en una propuesta. */
 export const Diferencias = ({ cambios }: { cambios: readonly DiferenciaVisible[] }) => {
-  const ver = (c: DiferenciaVisible, v: string | null) => c.tipo === 'Secreto' || v === null ? OCULTO : v === '' ? '(vacío)' : c.tipo === 'Flag' && v.startsWith('{') ? resumenFlag(v) : v;
   return <div className="diferencias">{cambios.map(c => <div key={c.clave}><span className="mono">{c.clave}</span> <span className="etiqueta">{c.cambio}</span>
     <div className="mono">
-      {c.cambio !== 'nueva' && c.antes !== undefined && !(c.cambio === 'excluida' && c.antes === null) && <div className="antes">− {ver(c, c.antes)}</div>}
-      {c.cambio !== 'quitada' && c.cambio !== 'excluida' && <div className="despues">+ {ver(c, c.despues)}</div>}
+      {c.cambio !== 'nueva' && c.antes !== undefined && !(c.cambio === 'excluida' && c.antes === null) && <div className="antes">− {verValor(c.tipo, c.antes)}</div>}
+      {c.cambio !== 'quitada' && c.cambio !== 'excluida' && <div className="despues">+ {verValor(c.tipo, c.despues)}</div>}
     </div></div>)}</div>;
 };
 

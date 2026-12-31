@@ -11,7 +11,8 @@ const Bloque = ({ titulo, estado, texto, children }: { titulo: string; estado?: 
 export const CampoCodigo = ({ texto = 'Código de 6 dígitos' }: { texto?: string }) => <Campo texto={texto}><input name="valor" required autoComplete="one-time-code" maxLength={20} className="mono" /></Campo>;
 
 export function Cuenta({ conSso }: { conSso: boolean }) {
-  const yo = useLeer<SesionVisible>('/sesion'), [dialogo, abrir] = useDialogo();
+  const yo = useLeer<SesionVisible>('/sesion');
+  const [dialogo, abrir] = useDialogo();
   useEffect(() => abrirSesion(yo), [yo]); // El resto del panel se entera de lo que cambia aquí.
   const activar = async () => abrir(<ActivarSegundoFactor {...await api<{ secreto: string; qr: string[] }>('POST', '/cuenta/2fa')} abrir={abrir} />);
   const quitar = () => abrir(<Dialogo titulo="Quitar segundo factor" boton="Quitar" peligro enviar={async datos => { await api('POST', '/cuenta/2fa/quitar', { valor: datos.get('valor') }); await refrescar(); }}><CampoCodigo texto="Código actual o de recuperación" /></Dialogo>);

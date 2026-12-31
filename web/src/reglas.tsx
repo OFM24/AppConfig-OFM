@@ -4,10 +4,18 @@ import { api, refrescar, ruta, useLeer } from './api';
 import { Nada, lineas, opcional, textoDe } from './comunes';
 import type { PropsVista } from './proyecto';
 
-const describir = (r: Regla) => [r.obligatoria && 'Obligatoria', r.minimo != null && `Mínimo ${r.minimo}`, r.maximo != null && `Máximo ${r.maximo}`, r.valores && `Solo: ${r.valores.join(', ')}`, r.esquema && 'Esquema JSON'].filter(Boolean).join(' · ');
+const describir = (r: Regla) => [
+  r.obligatoria && 'Obligatoria',
+  r.minimo != null && `Mínimo ${r.minimo}`,
+  r.maximo != null && `Máximo ${r.maximo}`,
+  r.valores && `Solo: ${r.valores.join(', ')}`,
+  r.esquema && 'Esquema JSON'
+].filter(Boolean).join(' · ');
 
 export function Reglas({ proyecto }: PropsVista) {
-  const destino = ruta('proyectos', proyecto.clave, 'reglas'), { version, reglas, problemas } = useLeer<ReglasVisibles>(destino), [dialogo, abrir] = useDialogo();
+  const destino = ruta('proyectos', proyecto.clave, 'reglas');
+  const { version, reglas, problemas } = useLeer<ReglasVisibles>(destino);
+  const [dialogo, abrir] = useDialogo();
   const guardar = async (nuevas: Regla[]) => { await api('PUT', destino, { versionEsperada: version, reglas: nuevas }); await refrescar(); };
   const editar = (r: Regla | null) => abrir(<EditarRegla regla={r} guardar={nueva => guardar([...reglas.filter(x => x !== r), nueva])} />);
   return <>
@@ -22,7 +30,8 @@ export function Reglas({ proyecto }: PropsVista) {
 
 function EditarRegla({ regla: r, guardar }: { regla: Regla | null; guardar: (nueva: Regla) => Promise<void> }) {
   return <Dialogo titulo={r?.clave ?? 'Nueva regla'} boton="Guardar" enviar={async datos => {
-    const numero = (nombre: string) => datos.get(nombre) === '' ? null : Number(datos.get(nombre)), valores = lineas(datos.get('valores'));
+    const numero = (nombre: string) => datos.get(nombre) === '' ? null : Number(datos.get(nombre));
+    const valores = lineas(datos.get('valores'));
     await guardar({ clave: r?.clave ?? textoDe(datos, 'clave'), obligatoria: datos.has('obligatoria'), minimo: numero('minimo'), maximo: numero('maximo'), valores: valores.length ? valores : null, esquema: opcional(datos, 'esquema') });
   }}>
     {!r && <Campo texto="Clave"><input name="clave" className="mono" required maxLength={200} autoComplete="off" /></Campo>}

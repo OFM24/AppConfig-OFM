@@ -6,7 +6,9 @@ import { Nada, PATRON_CLAVE, useIr } from './comunes';
 import { useYo } from './sesion';
 
 export function Proyectos() {
-  const proyectos = useLeer<ProyectoVisible[]>('/proyectos'), { esAdmin } = useYo(), [dialogo, abrir] = useDialogo();
+  const proyectos = useLeer<ProyectoVisible[]>('/proyectos');
+  const { esAdmin } = useYo();
+  const [dialogo, abrir] = useDialogo();
   return <>
     <div className="fila"><h1 className="crece titular">Proyectos</h1>{esAdmin && <Boton variante="principal" onClick={() => abrir(<NuevoProyecto />)}>Nuevo proyecto</Boton>}</div>
     {proyectos.length === 0 ? <Nada>{esAdmin ? 'Aún no hay proyectos. Crea el primero para empezar.' : 'No tienes acceso a ningún proyecto. Pídeselo a un administrador.'}</Nada>

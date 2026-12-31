@@ -6,10 +6,12 @@ import type { PropsVista } from './proyecto';
 import { useYo } from './sesion';
 
 export function Propuestas({ base, entorno, proyecto }: PropsVista) {
-  const propuestas = useLeer<PropuestaVisible[]>(base + '/propuestas'), { esAdmin } = useYo();
+  const propuestas = useLeer<PropuestaVisible[]>(base + '/propuestas');
+  const { esAdmin } = useYo();
   const revisar = (p: PropuestaVisible, verbo: 'aprobar' | 'rechazar') => async () => {
     const r = await api<{ version: number } | null>('POST', `${base}/propuestas/${p.id}/${verbo}`);
-    avisar(r ? `Publicada la versión ${r.version}.` : p.mia ? 'Propuesta retirada.' : 'Propuesta rechazada.');
+    const cerrada = p.mia ? 'Propuesta retirada.' : 'Propuesta rechazada.';
+    avisar(r ? `Publicada la versión ${r.version}.` : cerrada);
     await refrescar();
   };
   const proteger = async () => {

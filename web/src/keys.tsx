@@ -10,10 +10,15 @@ const EXPLICACIONES: Record<Alcance, string> = {
   Lectura: 'Lee toda la configuración de este entorno, incluidos los secretos y lo heredado de base.', Escritura: 'Publica cambios, por ejemplo desde una CI. No puede leer nada.',
   Flags: 'Pregunta por los flags con OpenFeature. No recibe valores ni secretos.'
 };
-const estado = (k: KeyVisible) => k.revocadaEn ? 'Revocada' : k.expira && new Date(k.expira) <= new Date() ? 'Caducada' : 'Activa';
+function estado(k: KeyVisible) {
+  if (k.revocadaEn) return 'Revocada';
+  return k.expira && new Date(k.expira) <= new Date() ? 'Caducada' : 'Activa';
+}
 
 export function Keys({ base, entorno }: PropsVista) {
-  const keys = useLeer<KeyVisible[]>(base + '/keys'), lecturas = useLeer<Lectura[]>(base + '/lecturas'), [dialogo, abrir] = useDialogo();
+  const keys = useLeer<KeyVisible[]>(base + '/keys');
+  const lecturas = useLeer<Lectura[]>(base + '/lecturas');
+  const [dialogo, abrir] = useDialogo();
   const revocar = (k: KeyVisible) => abrir(<Dialogo titulo="Revocar API key" boton="Revocar" peligro enviar={async () => { await api('DELETE', `${base}/keys/${k.id}`); await refrescar(); }}>
     <p>Las aplicaciones que usen «{k.nombre}» dejarán de tener acceso al momento.</p></Dialogo>);
   return <>

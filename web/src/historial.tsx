@@ -8,17 +8,24 @@ import type { PropsVista } from './proyecto';
 
 const PAGINA = 50;
 
+function resultado(propuesta: string | null | undefined, version: number, vigente: number) {
+  if (propuesta) return 'Propuesta enviada. Se publicará cuando otra persona la apruebe.';
+  return version === vigente ? 'El contenido ya era el mismo.' : `Publicada la versión ${version}.`;
+}
+
 export function Historial({ base, entorno }: PropsVista) {
   const { data: { pages }, hasNextPage, fetchNextPage } = useSuspenseInfiniteQuery({
     queryKey: [base + '/versiones'], initialPageParam: null as number | null,
     queryFn: ({ pageParam }) => api<ResumenVersion[]>('GET', base + '/versiones' + (pageParam === null ? '' : `?anterioresA=${pageParam}`)),
     getNextPageParam: ultima => ultima.length < PAGINA ? null : ultima.at(-1)!.numero
   });
-  const [dialogo, abrir] = useDialogo(), versiones = pages.flat(), vigente = versiones[0]?.numero;
+  const [dialogo, abrir] = useDialogo();
+  const versiones = pages.flat();
+  const vigente = versiones[0]?.numero;
   if (vigente === undefined) return <Nada>Todavía no se ha publicado nada en este entorno.</Nada>;
   const revertir = (numero: number) => abrir(<Dialogo titulo={`Volver a la versión ${numero}`} boton={`${entorno.protegido ? 'Proponer' : 'Aplicar'} en ${entorno.nombre}`} enviar={async datos => {
     const { version, propuesta } = await api<ResultadoPublicacion>('POST', `${base}/versiones/${numero}/revertir`, { versionEsperada: vigente, comentario: opcional(datos, 'comentario') });
-    avisar(propuesta ? 'Propuesta enviada. Se publicará cuando otra persona la apruebe.' : version === vigente ? 'El contenido ya era el mismo.' : `Publicada la versión ${version}.`);
+    avisar(resultado(propuesta, version, vigente));
     void refrescar();
   }}><p>Se publicará una versión nueva con el contenido de la v{numero}. El historial se conserva.</p><CampoMotivo /></Dialogo>);
   return <>
@@ -29,7 +36,8 @@ export function Historial({ base, entorno }: PropsVista) {
 }
 
 function Version({ base, version: v, vigente, revertir }: { base: string; version: ResumenVersion; vigente: boolean; revertir: ((numero: number) => void) | undefined }) {
-  const [cambios, setCambios] = useState<readonly DiferenciaVisible[] | null>(null), [abierta, setAbierta] = useState(false);
+  const [cambios, setCambios] = useState<readonly DiferenciaVisible[] | null>(null);
+  const [abierta, setAbierta] = useState(false);
   const alternar = async () => {
     if (!cambios) setCambios((await api<VersionVisible>('GET', `${base}/versiones/${v.numero}`)).cambios);
     setAbierta(!abierta);

@@ -17,19 +17,37 @@ import { Valores } from './valores';
 export interface PropsVista { base: string; entorno: EntornoVisible; proyecto: ProyectoVisible }
 const VISTAS: Record<string, ComponentType<PropsVista>> = { valores: Valores, historial: Historial, propuestas: Propuestas, comparar: Comparar, keys: Keys, reglas: Reglas };
 
+/** Las pestañas que ve cada persona, en orden. */
+function vistasDe(proyecto: ProyectoVisible, esAdmin: boolean) {
+  const vistas: [vista: string, texto: string][] = [['valores', 'Valores'], ['historial', 'Historial'], ['propuestas', 'Propuestas']];
+  if (proyecto.entornos.length > 1) vistas.push(['comparar', 'Comparar']);
+  if (esAdmin) vistas.push(['keys', 'API keys'], ['reglas', 'Reglas del proyecto']);
+  return vistas;
+}
+
 export function Proyecto() {
-  const { clave = '', entorno: pedido, vista = 'valores' } = useParams(), { esAdmin } = useYo(), [dialogo, abrir] = useDialogo(), movil = useMovil(), ir = useIr();
+  const { clave = '', entorno: pedido, vista = 'valores' } = useParams();
+  const { esAdmin } = useYo();
+  const [dialogo, abrir] = useDialogo();
+  const movil = useMovil();
+  const ir = useIr();
   const proyecto = useLeer<ProyectoVisible[]>('/proyectos').find(p => p.clave === clave);
   if (!proyecto) throw new Error('El proyecto no existe o no tienes acceso.');
-  const entorno = proyecto.entornos.find(e => e.nombre === pedido) ?? proyecto.entornos[0]!, Vista = VISTAS[vista] ?? Valores;
-  const vistas = [['valores', 'Valores'], ['historial', 'Historial'], ['propuestas', 'Propuestas'], ...(proyecto.entornos.length > 1 ? [['comparar', 'Comparar']] : []), ...(esAdmin ? [['keys', 'API keys'], ['reglas', 'Reglas del proyecto']] : [])] as [string, string][];
-  const destino = (v: string) => ruta('proyectos', clave, entorno.nombre, v), herencia = <span className="suave">{entorno.esBase ? 'Los demás entornos heredan estos valores.' : 'Hereda de base lo que no defina aquí.'}</span>;
-  const anadirEntorno = () => abrir(<NuevoEntorno clave={clave} />), borrar = () => abrir(<BorrarProyecto clave={clave} />);
+  const entorno = proyecto.entornos.find(e => e.nombre === pedido) ?? proyecto.entornos[0]!;
+  const Vista = VISTAS[vista] ?? Valores;
+  const vistas = vistasDe(proyecto, esAdmin);
+  const destino = (v: string) => ruta('proyectos', clave, entorno.nombre, v);
+  const herencia = <span className="suave">{entorno.esBase ? 'Los demás entornos heredan estos valores.' : 'Hereda de base lo que no defina aquí.'}</span>;
+  const anadirEntorno = () => abrir(<NuevoEntorno clave={clave} />);
+  const borrar = () => abrir(<BorrarProyecto clave={clave} />);
   return <>
     <div className="fila">
       <div className="crece"><h1>{proyecto.nombre}</h1><span className="mono suave">{clave}</span></div>
-      {esAdmin && (movil ? <Menu etiqueta="Más acciones del proyecto" opciones={[{ texto: 'Añadir entorno', icono: 'mas', alPulsar: anadirEntorno }, { texto: 'Borrar proyecto', icono: 'borrar', peligro: true, alPulsar: borrar }]} />
-        : <><Boton onClick={anadirEntorno}>Añadir entorno</Boton><Boton variante="peligro" onClick={borrar}>Borrar proyecto</Boton></>)}
+      {esAdmin && movil && <Menu etiqueta="Más acciones del proyecto" opciones={[
+        { texto: 'Añadir entorno', icono: 'mas', alPulsar: anadirEntorno },
+        { texto: 'Borrar proyecto', icono: 'borrar', peligro: true, alPulsar: borrar }
+      ]} />}
+      {esAdmin && !movil && <><Boton onClick={anadirEntorno}>Añadir entorno</Boton><Boton variante="peligro" onClick={borrar}>Borrar proyecto</Boton></>}
     </div>
     <nav className="pestanas" aria-label="Entornos">{proyecto.entornos.map(e => <Link key={e.nombre} to={ruta('proyectos', clave, e.nombre, vista)} aria-current={e === entorno ? 'page' : undefined} title={e.protegido ? 'Otra persona aprueba los cambios' : undefined}>
       {e.nombre}{e.protegido && <> <Icono nombre="candado" titulo="Protegido" /></>}</Link>)}</nav>

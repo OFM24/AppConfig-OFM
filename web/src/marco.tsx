@@ -16,7 +16,9 @@ const MENSAJES: Record<string, string> = {
 };
 
 export function Raiz({ conSso }: { conSso: boolean }) {
-  const { yo, pantalla, mensaje } = useSesion(), { pathname } = useLocation(), navegar = useNavigate();
+  const { yo, pantalla, mensaje } = useSesion();
+  const { pathname } = useLocation();
+  const navegar = useNavigate();
   useEffect(() => {
     const vuelta = /^\/acceso(?:\/([^/]*))?/.exec(pathname);
     if (!vuelta) return;
@@ -28,11 +30,14 @@ export function Raiz({ conSso }: { conSso: boolean }) {
     else pedirAcceso(MENSAJES[motivo] ?? '');
   }, [pathname, navegar]);
   useEffect(() => { if (!yo) consultas.clear(); }, [yo]); // Quien entre después no ve lo del anterior.
-  return <>{yo ? <ConYo value={yo}><Marco /></ConYo> : pantalla === 'codigo' ? <PantallaCodigo /> : <PantallaAcceso mensaje={mensaje} conSso={conSso} />}<Avisos /></>;
+  const entrada = pantalla === 'codigo' ? <PantallaCodigo /> : <PantallaAcceso mensaje={mensaje} conSso={conSso} />;
+  return <>{yo ? <ConYo value={yo}><Marco /></ConYo> : entrada}<Avisos /></>;
 }
 
 function Marco() {
-  const yo = useYo(), { pathname } = useLocation(), seccion = pathname.split('/')[1] || 'proyectos';
+  const yo = useYo();
+  const { pathname } = useLocation();
+  const seccion = pathname.split('/')[1] || 'proyectos';
   const enlace = (destino: string, texto: string) => <Link to={'/' + destino} aria-current={seccion === destino ? 'page' : undefined}>{texto}</Link>;
   const salir = async () => {
     if (!puedeSalir()) return;
@@ -63,8 +68,12 @@ class SiFalla extends Component<{ children: ReactNode }, { error: unknown }> {
 }
 
 function AvisosPendientes({ pagina }: { pagina: string }) {
-  const yo = useYo(), { data: { keys, propuestas } } = useSuspenseQuery({ queryKey: ['/avisos', pagina], queryFn: () => api<AvisosVisibles>('GET', '/avisos') });
-  const dias = (expira: string) => { const d = Math.max(0, Math.ceil((Date.parse(expira) - Date.now()) / 864e5)); return d === 1 ? ' en 1 día' : ` en ${d} días`; };
+  const yo = useYo();
+  const { data: { keys, propuestas } } = useSuspenseQuery({ queryKey: ['/avisos', pagina], queryFn: () => api<AvisosVisibles>('GET', '/avisos') });
+  const dias = (expira: string) => {
+    const d = Math.max(0, Math.ceil((Date.parse(expira) - Date.now()) / 864e5));
+    return d === 1 ? ' en 1 día' : ` en ${d} días`;
+  };
   return <>
     {propuestas.map(p => <div key={`${p.proyecto}/${p.entorno}`} className="panel aviso">{p.pendientes === 1 ? 'Hay 1 propuesta por revisar en ' : `Hay ${p.pendientes} propuestas por revisar en `}
       <Link to={ruta('proyectos', p.proyecto, p.entorno, 'propuestas')}>{p.proyecto}/{p.entorno}</Link></div>)}
