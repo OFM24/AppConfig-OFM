@@ -63,7 +63,7 @@ public class GestionProyectos(
         var accion = proteger ? "entorno.protegido" : "entorno.desprotegido";
         foreach (var e in cambiados.ToList())
             auditoria.Agregar(new(admin.Nombre, accion, $"{proyecto.Clave}/{e.Nombre}", null, reloj.Ahora()));
-        await plantilla.GuardarAsync(ct);
+        await plantilla.GuardarProteccionAsync(proyecto, ct);
         return Ver(proyecto, admin);
     }
 

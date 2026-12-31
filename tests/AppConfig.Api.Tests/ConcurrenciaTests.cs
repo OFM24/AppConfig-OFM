@@ -139,6 +139,41 @@ public class ConcurrenciaTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task No_se_publica_sin_aprobacion_si_el_entorno_se_protege_mientras_tanto()
+    {
+        var admin = await api.EntrarAsync();
+        var ruta = await ProyectoAsync(admin);
+        var clave = ruta.Split('/')[3];
+
+        var estados = await ALaVezAsync(
+            $"SELECT Id FROM proyectos WHERE Clave = '{clave}' FOR UPDATE",
+            $"UPDATE entornos e JOIN proyectos p ON p.Id = e.ProyectoId SET e.Protegido = 1 WHERE p.Clave = '{clave}' AND e.Nombre = 'prod'",
+            () => admin.PublicarAsync(ruta + "prod", 0, ("A", "Texto", "1"))
+        );
+
+        Assert.Equal([HttpStatusCode.Conflict], estados);
+        Assert.Equal(0, (await admin.LeerAsync(ruta + "prod/config"))["version"]!.GetValue<int>());
+        // Se ha protegido a mano y solo lo edita "admin": si se quedase, las demás pruebas no podrían degradar a nadie.
+        (await admin.DeleteAsync($"/api/proyectos/{clave}?confirmar={clave}")).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Proteger_un_entorno_espera_a_que_acaben_las_publicaciones_del_proyecto()
+    {
+        var admin = await api.EntrarAsync();
+        var ruta = await ProyectoAsync(admin);
+        var (_, id) = await api.UsuarioAsync(admin);
+        foreach (var entorno in new[] { "base", "prod" })
+            (await ConcederAsync(admin, id, ruta, entorno, "Editor")).EnsureSuccessStatusCode();
+
+        var estados = await ALaVezAsync($"SELECT Id FROM proyectos WHERE Clave = '{ruta.Split('/')[3]}' FOR UPDATE", null, () =>
+            admin.PutAsJsonAsync(ruta + "prod/proteccion", new { protegido = true })
+        );
+
+        Assert.Equal([HttpStatusCode.OK], estados);
+    }
+
+    [Fact]
     public async Task Si_no_se_pueden_cerrar_las_sesiones_tampoco_se_guarda_el_cambio_que_las_cierra()
     {
         var admin = await api.EntrarAsync();

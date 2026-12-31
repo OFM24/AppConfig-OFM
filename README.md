@@ -156,7 +156,7 @@ La usa el panel. Necesita la cookie de `POST /api/sesion` y, salvo en los `GET`,
 | `GET /api/auditoria` | Quién hizo qué y cuándo |
 | `/health`, `/health/live` | Estado con la base de datos, y solo del proceso |
 
-Al publicar se envía `versionEsperada`: si alguien se ha adelantado, responde `409` en lugar de pisar su cambio. También si, mientras se publicaba, ha cambiado algo de lo que depende: la base, otro entorno que hereda de ella o las reglas.
+Al publicar se envía `versionEsperada`: si alguien se ha adelantado, responde `409` en lugar de pisar su cambio. También si, mientras se publicaba, ha cambiado algo de lo que depende: la base, otro entorno que hereda de ella, las reglas o si el entorno exige aprobación.
 
 ## Permisos
 

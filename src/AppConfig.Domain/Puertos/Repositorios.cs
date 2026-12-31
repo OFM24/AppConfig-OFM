@@ -29,9 +29,16 @@ public sealed record Cerrojo
     public static Cerrojo Publicar(Guid proyectoId) => new() { ProyectoId = proyectoId };
 
     /// <summary>Quién administra y quién edita cada entorno protegido.</summary>
-    public static Cerrojo Plantilla { get; } = new();
+    public static Cerrojo Plantilla { get; } = new() { TodosLosUsuarios = true };
 
-    /// <summary>Null: el de la plantilla.</summary>
+    /// <summary>Lo mismo, y además ninguna publicación del proyecto: las que estén a medias se habían comprobado sin la protección.</summary>
+    public static Cerrojo Proteger(Guid proyectoId) => new() { TodosLosUsuarios = true, ProyectoId = proyectoId };
+
+    /// <summary>Una cuenta: ni se cambia su contraseña ni se desactiva mientras se le abre una sesión.</summary>
+    public static Cerrojo Cuenta(Guid usuarioId) => new() { UsuarioId = usuarioId };
+
+    public bool TodosLosUsuarios { get; private init; }
+    public Guid? UsuarioId { get; private init; }
     public Guid? ProyectoId { get; private init; }
 }
 
@@ -73,6 +80,7 @@ public interface IUsuarioRepository
 {
     void Agregar(Usuario usuario);
     Task<Usuario?> ObtenerAsync(Guid id, CancellationToken ct = default);
+
     Task<Usuario?> BuscarPorNombreAsync(string nombre, CancellationToken ct = default);
     Task<Usuario?> BuscarPorSsoAsync(string ssoId, CancellationToken ct = default);
 

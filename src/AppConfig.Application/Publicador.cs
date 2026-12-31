@@ -16,6 +16,7 @@ public sealed record Autoria(string Nombre, string Responsable);
 /// referencias. Los permisos los comprueba antes quien llama.
 /// </summary>
 public class Publicador(
+    IProyectoRepository proyectos,
     IConfiguracionRepository configuraciones,
     IReglasRepository reglas,
     IPropuestaRepository propuestas,
@@ -195,13 +196,18 @@ public class Publicador(
 
     /// <summary>
     /// Los tipos y las reglas dependen también de otras configuraciones. Si alguna ha cambiado desde que se leyó, lo comprobado ya no vale:
-    /// un secreto de la base podría quedar en claro en otro entorno.
+    /// un secreto de la base podría quedar en claro en otro entorno. Tampoco vale si el entorno se acaba de proteger: faltaría aprobarlo.
     /// </summary>
     private async Task ComprobarQueSigueIgualAsync(Leido leido, CancellationToken ct)
     {
         var ahora = await configuraciones.VersionesVigentesAsync([.. leido.Versiones.Keys], ct);
         var mismas = leido.Versiones.All(v => ahora.TryGetValue(v.Key, out var version) && version == v.Value);
-        if (!mismas || await reglas.VersionVigenteAsync(leido.Proyecto.Id, ct) != leido.VersionReglas)
+        var protegido = (await proyectos.ProtegidosAsync(ct)).Any(e => e.Id == leido.Entorno.Id);
+        if (
+            !mismas
+            || protegido != leido.Entorno.Protegido
+            || await reglas.VersionVigenteAsync(leido.Proyecto.Id, ct) != leido.VersionReglas
+        )
             throw new ConflictoException("Otra persona ha hecho un cambio a la vez. Recarga y vuelve a intentarlo.");
     }
 }

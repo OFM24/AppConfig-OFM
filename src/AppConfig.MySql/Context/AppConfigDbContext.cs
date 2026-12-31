@@ -59,10 +59,13 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
             async () =>
             {
                 // Es lo primero de la transacción: lo que se lea después ya incluye lo que guardó quien tenía el cerrojo.
+                // Siempre en el mismo orden, para que dos cerrojos no se esperen el uno al otro.
+                if (cerrojo.TodosLosUsuarios)
+                    await Database.ExecuteSqlAsync($"SELECT Id FROM usuarios ORDER BY Id FOR UPDATE", ct);
+                if (cerrojo.UsuarioId is { } usuario)
+                    await Database.ExecuteSqlAsync($"SELECT Id FROM usuarios WHERE Id = {usuario} FOR UPDATE", ct);
                 if (cerrojo.ProyectoId is { } proyecto)
                     await Database.ExecuteSqlAsync($"SELECT Id FROM proyectos WHERE Id = {proyecto} FOR UPDATE", ct);
-                else
-                    await Database.ExecuteSqlAsync($"SELECT Id FROM usuarios ORDER BY Id FOR UPDATE", ct);
                 await accion();
             },
             ct
