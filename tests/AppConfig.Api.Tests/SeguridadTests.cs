@@ -112,6 +112,23 @@ public class SeguridadTests(ApiFactory api)
     }
 
     [Fact]
+    public async Task Al_quitar_el_segundo_factor_los_fallos_y_el_bloqueo_quedan_en_la_auditoria()
+    {
+        var admin = await api.EntrarAsync();
+        var (http, _, nombre) = await UsuarioAsync(admin);
+        var secreto = await ActivarAsync(http);
+        Task<HttpResponseMessage> QuitarAsync(string valor) => http.PostAsJsonAsync("/api/cuenta/2fa/quitar", new { valor });
+        for (var i = 0; i < 5; i++) Assert.Equal(HttpStatusCode.BadRequest, (await QuitarAsync("x")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await QuitarAsync(Totp.Codigo(secreto, DateTime.UtcNow))).StatusCode); // Aunque ahora acierte.
+
+        var auditoria = (await admin.LeerAsync("/api/auditoria")).AsArray()
+            .Where(r => r!["autor"]!.GetValue<string>() == nombre).Select(r => r!["accion"]!.GetValue<string>()).ToList();
+        Assert.Equal(6, auditoria.Count(a => a == "acceso.fallido"));
+        Assert.Single(auditoria, "acceso.bloqueado");
+        Assert.DoesNotContain("2fa.quitado", auditoria);
+    }
+
+    [Fact]
     public async Task Las_lecturas_de_las_aplicaciones_quedan_registradas()
     {
         var admin = await api.EntrarAsync();

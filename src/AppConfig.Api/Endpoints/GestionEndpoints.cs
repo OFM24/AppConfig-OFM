@@ -97,9 +97,9 @@ public static class GestionEndpoints
             await casos.QuitarAsync(yo.Id(), c.Valor, ct);
             return Results.NoContent();
         }).RequireRateLimiting(LimiteLogin);
-        grupo.MapDelete("/sso", async (ClaimsPrincipal yo, SegundoFactor casos, CancellationToken ct) =>
+        grupo.MapDelete("/sso", async (ClaimsPrincipal yo, VinculoSso casos, CancellationToken ct) =>
         {
-            await casos.DesvincularSsoAsync(yo.Id(), ct);
+            await casos.DesvincularAsync(yo.Id(), ct);
             return Results.NoContent();
         });
     }

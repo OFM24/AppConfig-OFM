@@ -71,18 +71,9 @@ public class Sesiones(IUsuarioRepository usuarios, ISesionRepository sesiones, I
     /// <summary>Segundo paso: un código de la aplicación o uno de recuperación. Null si no es válido.</summary>
     public async Task<AccesoConcedido?> ConfirmarAsync(string pendiente, string? codigo, string? dispositivo, CancellationToken ct = default)
     {
-        var ahora = reloj.Ahora();
-        if (await sesiones.BuscarPorHashAsync(Sesion.HashPendiente(pendiente), ct) is not { } sesion || sesion.Expira <= ahora
+        if (await sesiones.BuscarPorHashAsync(Sesion.HashPendiente(pendiente), ct) is not { } sesion || sesion.Expira <= reloj.Ahora()
             || await usuarios.ObtenerAsync(sesion.UsuarioId, ct) is not { Activo: true } usuario) return null;
-        // Solo llega aquí quien ya sabe la contraseña: este límite no sirve para dejar fuera al dueño.
-        var intentos = await IntentosAsync(usuario, IntentosAcceso.SegundoFactor, ct);
-        if (intentos.Bloqueado(ahora) || !segundoFactor.Usar(usuario, codigo))
-        {
-            if (intentos.Fallar(ahora)) auditoria.Agregar(new(usuario.Nombre, "acceso.bloqueado", null, "Demasiados códigos incorrectos", ahora));
-            await FalloAsync(usuario.Nombre, "Código del segundo factor incorrecto", ct);
-            return null;
-        }
-        accesos.OlvidarIntentos(usuario.Id, [IntentosAcceso.SegundoFactor]);
+        if (!await segundoFactor.ComprobarAsync(usuario, codigo, ct)) return null;
         sesiones.Cerrar(sesion.Hash);
         return await AbrirAsync(usuario, await ConocidoAsync(usuario, dispositivo, ct) is not null, "sesion.iniciada", ct);
     }

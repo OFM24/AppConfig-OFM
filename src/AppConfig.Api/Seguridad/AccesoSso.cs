@@ -101,7 +101,7 @@ public static class AccesoSso
             var ssoId = persona.FindFirstValue("sub") ?? throw new AccesoDenegadoException("El SSO no ha enviado el identificador.");
             if (contexto.Properties?.Items.TryGetValue(Vincular, out var id) == true)
             {
-                await servicios.GetRequiredService<SegundoFactor>().VincularSsoAsync(Guid.Parse(id!), ssoId, http.RequestAborted);
+                await servicios.GetRequiredService<VinculoSso>().VincularAsync(Guid.Parse(id!), ssoId, http.RequestAborted);
                 http.Response.Redirect("/#/cuenta");
                 return;
             }
