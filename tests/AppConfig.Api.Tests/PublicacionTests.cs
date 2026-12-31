@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using MySqlConnector;
 using OpenFeature.Model;
 using OpenFeature.Providers.Ofrep;
 using OpenFeature.Providers.Ofrep.Configuration;
@@ -185,6 +186,30 @@ public class PublicacionTests(ApiFactory api)
         var (_, relevo) = await api.UsuarioAsync(admin);
         foreach (var entorno in new[] { "prod", "base" }) (await ConcederAsync(admin, relevo, ruta, entorno, "Editor")).EnsureSuccessStatusCode();
         (await ConcederAsync(admin, id, ruta, "prod", null)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Las_reglas_se_leen_y_se_escriben_con_el_formato_que_ya_hay_guardado()
+    {
+        const string Guardado = """
+            [{"Clave":"Cors","Obligatoria":false,"Minimo":null,"Maximo":null,"Valores":null,"Esquema":"{\u0022type\u0022:\u0022array\u0022}"},{"Clave":"Nivel","Obligatoria":true,"Minimo":1,"Maximo":2.50,"Valores":["1","2.50"],"Esquema":null}]
+            """;
+        var admin = await api.EntrarAsync();
+        var ruta = await ProyectoAsync(admin);
+        await using var conexion = await api.ConexionAsync();
+        await using var insertar = new MySqlCommand("INSERT INTO reglas (ProyectoId, Version, Reglas) SELECT Id, 1, @reglas FROM proyectos WHERE Clave = @clave", conexion);
+        insertar.Parameters.AddWithValue("@reglas", Guardado);
+        insertar.Parameters.AddWithValue("@clave", ruta.Split('/')[3]);
+        await insertar.ExecuteNonQueryAsync();
+
+        var leidas = (await admin.LeerAsync(Proyecto(ruta) + "/reglas"))["reglas"]!;
+        Assert.Equal("""{"type":"array"}""", leidas[0]!["esquema"]!.GetValue<string>());
+        Assert.Equal(2.50m, leidas[1]!["maximo"]!.GetValue<decimal>());
+
+        (await admin.PutAsJsonAsync(Proyecto(ruta) + "/reglas", new { versionEsperada = 1, reglas = leidas })).EnsureSuccessStatusCode();
+        await using var leer = new MySqlCommand("SELECT Reglas FROM reglas JOIN proyectos ON Id = ProyectoId WHERE Clave = @clave AND Version = 2", conexion);
+        leer.Parameters.AddWithValue("@clave", ruta.Split('/')[3]);
+        Assert.Equal(Guardado, await leer.ExecuteScalarAsync());
     }
 
     [Fact]

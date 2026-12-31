@@ -1,10 +1,6 @@
-using System.Linq.Expressions;
-using System.Text.Json;
 using AppConfig.Domain;
 using AppConfig.Domain.Puertos;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
-using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using MySqlConnector;
 
@@ -124,7 +120,7 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
             e.HasKey(x => x.EntornoId);
             e.Property(x => x.EntornoId).ValueGeneratedNever();
             e.Property(x => x.Version).IsConcurrencyToken(); // Dos publicaciones simultáneas: solo gana una.
-            ComoJson(e.Property(x => x.Entradas));
+            e.Property(x => x.Entradas).ComoJson();
             e.HasOne<Entorno>().WithOne().HasForeignKey<Configuracion>(x => x.EntornoId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<VersionConfiguracion>(e =>
@@ -132,7 +128,7 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
             e.ToTable("versiones");
             e.HasKey(x => new { x.EntornoId, x.Numero });
             e.Property(x => x.Numero).ValueGeneratedNever();
-            ComoJson(e.Property(x => x.Entradas));
+            e.Property(x => x.Entradas).ComoJson();
             e.HasOne<Entorno>().WithMany().HasForeignKey(x => x.EntornoId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<ApiKey>(e =>
@@ -147,7 +143,7 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
             e.HasKey(x => x.ProyectoId);
             e.Property(x => x.ProyectoId).ValueGeneratedNever();
             e.Property(x => x.Version).IsConcurrencyToken();
-            ComoJson(e.Property(x => x.Reglas), v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null), v => JsonSerializer.Deserialize<List<Regla>>(v, (JsonSerializerOptions?)null)!);
+            e.Property(x => x.Reglas).ComoJson();
             e.HasOne<Proyecto>().WithOne().HasForeignKey<ReglasProyecto>(x => x.ProyectoId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<Propuesta>(e =>
@@ -155,7 +151,7 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
             e.ToTable("propuestas");
             e.Property(x => x.Id).ValueGeneratedNever();
             e.Property(x => x.Estado).IsConcurrencyToken(); // Dos personas la revisan a la vez: solo cuenta una.
-            ComoJson(e.Property(x => x.Cambios), v => Escribir(v), v => LeerCambios(v));
+            e.Property(x => x.Cambios).ComoJson();
             e.HasOne<Entorno>().WithMany().HasForeignKey(x => x.EntornoId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<IntentosAcceso>(e =>
@@ -178,26 +174,6 @@ public class AppConfigDbContext(DbContextOptions<AppConfigDbContext> options) : 
         });
         model.Entity<RegistroAuditoria>().ToTable("auditoria");
     }
-
-    private static void ComoJson(PropertyBuilder<IReadOnlyList<Entrada>> propiedad) => ComoJson(propiedad, v => Escribir(v), v => Leer(v));
-
-    private static void ComoJson<T>(PropertyBuilder<IReadOnlyList<T>> propiedad, Expression<Func<IReadOnlyList<T>, string>> escribir, Expression<Func<string, IReadOnlyList<T>>> leer) => propiedad.HasColumnType("longtext").HasConversion(
-        new ValueConverter<IReadOnlyList<T>, string>(escribir, leer),
-        new ValueComparer<IReadOnlyList<T>>((a, b) => a!.SequenceEqual(b!), v => v.Count, v => v)); // Las listas no se modifican: no hace falta copiarlas.
-
-    private static string Escribir(IReadOnlyList<Entrada> entradas) => JsonSerializer.Serialize(entradas.Select(e => new EntradaGuardada(e.Clave, e.Tipo, e.Valor)));
-    private static IReadOnlyList<Entrada> Leer(string json) =>
-        JsonSerializer.Deserialize<List<EntradaGuardada>>(json)!.Select(e => Entrada.Restaurar(e.Clave, e.Tipo, e.Valor)).ToList();
-
-    private static string Escribir(IReadOnlyList<Cambio> cambios) =>
-        JsonSerializer.Serialize(cambios.Select(c => new CambioGuardado(c.Clave, c.Entrada is null ? null : new EntradaGuardada(c.Entrada.Clave, c.Entrada.Tipo, c.Entrada.Valor))));
-    private static IReadOnlyList<Cambio> LeerCambios(string json) =>
-        JsonSerializer.Deserialize<List<CambioGuardado>>(json)!.Select(c => new Cambio(c.Clave, c.Entrada is null ? null : Entrada.Restaurar(c.Entrada.Clave, c.Entrada.Tipo, c.Entrada.Valor))).ToList();
-
-    private sealed record CambioGuardado(string Clave, EntradaGuardada? Entrada);
-
-    /// <summary>Formato en la base de datos, independiente del dominio.</summary>
-    private sealed record EntradaGuardada(string Clave, TipoEntrada Tipo, string Valor);
 
     /// <summary>MySQL no guarda la zona horaria: se escribe en UTC y se marca como UTC al leer.</summary>
     private sealed class UtcConverter() : ValueConverter<DateTime, DateTime>(
